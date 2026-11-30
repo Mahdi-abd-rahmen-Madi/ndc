@@ -9,6 +9,7 @@ export interface AmodSubModule {
   name: string;
   type: string;
   weight: number;
+  dimensions?: string;
 }
 
 export const AMOD_MODULES_LIST: AmodSubModule[] = [
@@ -17,6 +18,10 @@ export const AMOD_MODULES_LIST: AmodSubModule[] = [
   { id: 'abia', reference: 'ABIA', name: 'Sous-module ABIA', type: 'Capacité 4G', weight: 2.4 },
   { id: 'abil', reference: 'ABIL', name: 'Sous-module ABIL', type: 'Capacité 5G', weight: 2.4 },
   { id: 'abio', reference: 'ABIO', name: 'Carte ABIO', type: 'Capacité 4G/5G', weight: 2.4 },
+  { id: 'fsmf', reference: 'FSMF', name: 'Module système FSMF', type: 'Système 3G', weight: 23, dimensions: '133×447×556 mm' },
+  { id: 'fbbc', reference: 'FBBC', name: 'Sous-module FBBC', type: 'Extension', weight: 3.1, dimensions: '220×42×363 mm' },
+  { id: 'foc', reference: 'FOC', name: 'Boîtier FOC', type: 'Protection IP65', weight: 12, dimensions: '142×520×535 mm' },
+  { id: 'nodebox', reference: 'NODEBOX', name: 'CPE Nodebox', type: 'CPE', weight: 3.86, dimensions: '44.5×554×245 mm' },
 ];
 
 export interface PileAmodEquipmentToggleProps {

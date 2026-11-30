@@ -53,6 +53,7 @@ from .wind_ec1 import (
     TERRAIN_Z0,
     _parse_section_dimensions,
     _resolve_support_wind_params,
+    _strip_trailing_zero,
     calculate_wind_params,
     compute_wind_z,
     get_support_structure_params,
@@ -193,7 +194,7 @@ def generate_ndc_pdf(
 
     context['region_vent'] = region_name
     context['categorie_terrain'] = env.get('terrain_type') or '[CATEGORIE_TERRAIN]'
-    context['hauteur_m'] = env.get('building_height_m') or '[HAUTEUR_M]'
+    context['hauteur_m'] = _strip_trailing_zero(env.get('building_height_m')) or '[HAUTEUR_M]'
     context['plot_height_m'] = env.get('plot_height_m') or '[PLOT_HEIGHT_M]'
     context['etancheite'] = env.get('etancheite') or '[ETANCHEITE]'
 
@@ -221,7 +222,7 @@ def generate_ndc_pdf(
         context['has_echelle'] = True
 
     vb = WIND_REGION_VB0.get(region_num)
-    context['vb_m_s'] = vb if vb is not None else '[Vb_m/s]'
+    context['vb_m_s'] = _strip_trailing_zero(vb) if vb is not None else '[Vb_m/s]'
 
     antenna_wind = resolve_antenna_wind_params(
         res_data,
@@ -238,7 +239,7 @@ def generate_ndc_pdf(
     context['kr_z'] = antenna_wind['kr_z']
     context['z_total'] = antenna_wind['z_total']
     if antenna_wind.get('vb_m_s') is not None:
-        context['vb_m_s'] = antenna_wind['vb_m_s']
+        context['vb_m_s'] = _strip_trailing_zero(antenna_wind['vb_m_s'])
     for force_key in ('fw_mast', 'fw_4g_front', 'fw_4g_lat', 'fw_5g_front', 'fw_5g_lat'):
         if antenna_wind.get(force_key) is not None:
             context[force_key] = antenna_wind[force_key]
@@ -453,10 +454,10 @@ def generate_auxiliary_pdfs(job, start_page=1, preconverted_images=None):
 
     context['region'] = region_name
     context['terrain_type'] = env.get('terrain_type') or '[CATEGORIE_TERRAIN]'
-    context['building_height'] = env.get('building_height_m') or '[HAUTEUR_BATIMENT]'
+    context['building_height'] = _strip_trailing_zero(env.get('building_height_m')) or '[HAUTEUR_BATIMENT]'
 
     vb = WIND_REGION_VB0.get(region_num)
-    context['vb_m_s'] = vb if vb is not None else '[Vb]'
+    context['vb_m_s'] = _strip_trailing_zero(vb) if vb is not None else '[Vb]'
 
     terrain_type_str = str(env.get('terrain_type') or 'IIIa')
     res_data_base = getattr(job, 'result_data', {}) if (job and isinstance(getattr(job, 'result_data', None), dict)) else {}
@@ -474,7 +475,7 @@ def generate_auxiliary_pdfs(job, start_page=1, preconverted_images=None):
     context['cr_z'] = base_wind['cr_z']
     context['kr_z'] = base_wind['kr_z']
     if base_wind.get('vb_m_s') is not None:
-        context['vb_m_s'] = base_wind['vb_m_s']
+        context['vb_m_s'] = _strip_trailing_zero(base_wind['vb_m_s'])
 
     site_info = input_data.get('site', {})
     client_logo_url = site_info.get('client_logo_url')

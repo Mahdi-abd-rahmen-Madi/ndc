@@ -204,7 +204,6 @@
 {% if rru_note_mat_images %}
 <div class="page-break"></div>
 <h2>Vérification mât principal supérieur Ø {{ rru_mat_diam|default:"88" }}mm</h2>
-<h3>Section : {{ rru_mat_section|default:"TRON 88x2.5" }}</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in rru_note_mat_images %}
@@ -229,7 +228,6 @@
 {% if rru_note_plot_images and not rru_sans_plot %}
 <div class="page-break"></div>
 <h2>Vérification plot métallique {{ rru_plot_section|default:"TCAR 150x5" }}</h2>
-<h3>Section : {{ rru_plot_section|default:"TCAR 150x5" }}</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in rru_note_plot_images %}
@@ -254,7 +252,6 @@
 {% if rru_assemblage_images and not rru_sans_plot %}
 <div class="page-break"></div>
 <h2>VERIFICATION D’ASSEMBLAGES DE LA STRUCTURE</h2>
-<h3>Assemblage entre tube/tube par platine</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in rru_assemblage_images %}

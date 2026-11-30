@@ -248,20 +248,14 @@ export default function MontageSelectionModal({
                   </div>
 
                   {/* Action Footer */}
-                  <div className="pt-2.5 border-t border-slate-100 mt-1">
-                    {isCas1Available ? (
+                  {isCas1Available && (
+                    <div className="pt-2.5 border-t border-slate-100 mt-1">
                       <div className="w-full py-1.5 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors group-hover:bg-violet-700">
                         <span>Sélectionner ce cas</span>
                         <span className="group-hover:translate-x-0.5 transition-transform">→</span>
                       </div>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 font-medium bg-slate-50 border border-slate-100 py-1.5 px-2.5 rounded-lg block w-full text-center truncate">
-                        {item.id === 'cas1'
-                          ? 'Sélectionner "Site Neuf" ci-dessus'
-                          : 'En cours de développement'}
-                      </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );

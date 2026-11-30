@@ -857,7 +857,7 @@ class GeodataModularAndPerfUnitTests(SimpleTestCase):
             },
         )
         self.assertIn("ÉTUDE BOÎTIERS DE LOVAGE + GPS", html_gps)
-        self.assertIn("Antenne GPS (FYGC 474074A)", html_gps)
+        self.assertIn("<td>FYGC 474074A</td>", html_gps)
         self.assertNotIn("MDEA : F", html_gps)
 
         html_full = render_to_string(
@@ -874,7 +874,7 @@ class GeodataModularAndPerfUnitTests(SimpleTestCase):
             },
         )
         self.assertIn("ÉTUDE BOÎTIERS DE LOVAGE + GPS + MDEA", html_full)
-        self.assertIn("Antenne GPS (FYGC 474074A)", html_full)
+        self.assertIn("<td>FYGC 474074A</td>", html_full)
         self.assertIn("338 x 295 x 140", html_full)
         self.assertIn("MDEA : F<sub>w,Frontale</sub>", html_full)
         self.assertIn("MDEA : F<sub>w,Latéral</sub>", html_full)

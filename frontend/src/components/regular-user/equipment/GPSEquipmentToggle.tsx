@@ -25,29 +25,23 @@ export function GPSEquipmentToggle({
   const isBouygues = operator.toLowerCase() === 'bouygues';
 
   const marqueOptions = isBouygues
-    ? [{ value: 'ERICSSON', label: 'ERICSSON' }, { value: 'NOKIA', label: 'NOKIA' }]
+    ? [{ value: 'ERICSSON', label: 'ERICSSON' }]
     : [{ value: 'NOKIA', label: 'NOKIA' }];
 
   React.useEffect(() => {
-    if (hasGps) {
-      if (!gpsMarque) {
-        setGpsMarque?.(isBouygues ? 'ERICSSON' : 'NOKIA');
-        setGpsReference(isBouygues ? 'KRE 101 2395/2' : 'FYGC 474074A');
-      }
-    }
-  }, [hasGps, isBouygues, gpsMarque, setGpsMarque, setGpsReference]);
-
-  React.useEffect(() => {
-    if (hasGps) {
-      if (gpsMarque === 'ERICSSON' && gpsReference !== 'KRE 101 2395/2') {
-        setGpsReference('KRE 101 2395/2');
-      } else if (gpsMarque === 'NOKIA' && !['FYGC 474074A', 'FYGB 472748A'].includes(gpsReference)) {
+    if (!hasGps) return;
+    if (isBouygues) {
+      if (gpsMarque !== 'ERICSSON') setGpsMarque?.('ERICSSON');
+      if (gpsReference !== 'KRE 101 2395/2') setGpsReference('KRE 101 2395/2');
+    } else {
+      if (gpsMarque !== 'NOKIA') setGpsMarque?.('NOKIA');
+      if (!['FYGC 474074A', 'FYGB 472748A'].includes(gpsReference)) {
         setGpsReference('FYGC 474074A');
       }
     }
-  }, [hasGps, gpsMarque, gpsReference, setGpsReference]);
+  }, [hasGps, isBouygues, gpsMarque, gpsReference, setGpsMarque, setGpsReference]);
 
-  const modelOptions = gpsMarque === 'ERICSSON'
+  const modelOptions = isBouygues
     ? [{ value: 'KRE 101 2395/2', label: 'KRE 101 2395/2' }]
     : [
       { value: 'FYGC 474074A', label: 'FYGC 474074A' },

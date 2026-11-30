@@ -86,11 +86,6 @@ export function AccordionStep({
                 {summary}
               </div>
             )}
-            {!isOpen && disabled && (
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                Localisation précise (bâtiment ou surface) requise
-              </div>
-            )}
           </div>
         </div>
 

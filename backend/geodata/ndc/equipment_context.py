@@ -935,10 +935,16 @@ def extract_lovage_ndc_context(result_data: dict, input_data: dict = None, qp_va
                 if qp else f"{fw_lat_i:.2f} daN"
             )
 
+            raw_ref = it.get("catalog_reference") or it.get("reference")
+            if not raw_ref and it.get("name"):
+                raw_name = str(it.get("name")).strip()
+                m_lovage = re.match(r"^Bo[iî]tiers?\s+de\s+lovage\s*\((.+)\)$", raw_name, re.I)
+                raw_ref = m_lovage.group(1).strip() if m_lovage else raw_name
+
             items.append({
                 "index": it.get("index", idx),
                 "name": it.get("name") or it.get("reference") or "Boitiers de lovage",
-                "catalog_reference": it.get("catalog_reference") or it.get("reference") or it.get("name") or "Boitiers de lovage",
+                "catalog_reference": raw_ref or "Boitiers de lovage",
                 "qty": qty,
                 "h_mm": h_mm,
                 "w_mm": w_mm,

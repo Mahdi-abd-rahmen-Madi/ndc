@@ -19,6 +19,14 @@ Z0_II = 0.05
 RHO_AIR = 1.25
 
 
+def _strip_trailing_zero(val):
+    if isinstance(val, bool) or val is None:
+        return val
+    if isinstance(val, float) and val.is_integer():
+        return int(val)
+    return val
+
+
 def _to_float(val) -> float:
     """Safely convert numeric inputs to float, returning 0.0 for placeholders or blanks."""
     if val is None or val == '':
@@ -400,13 +408,13 @@ def _resolve_support_wind_params(
     return {
         'region': region_str,
         'terrain_type': terrain_type,
-        'building_height': building_height,
-        'z_ref': z_ref,
-        'vb_m_s': vb_m_s,
-        'cr_z': cr_z,
-        'vm_z': vm_z,
-        'iv_z': iv_z,
-        'kr_z': kr_z,
-        'qp_z': qp_z,
+        'building_height': _strip_trailing_zero(building_height),
+        'z_ref': _strip_trailing_zero(z_ref),
+        'vb_m_s': _strip_trailing_zero(vb_m_s),
+        'cr_z': _strip_trailing_zero(cr_z),
+        'vm_z': _strip_trailing_zero(vm_z),
+        'iv_z': _strip_trailing_zero(iv_z),
+        'kr_z': _strip_trailing_zero(kr_z),
+        'qp_z': _strip_trailing_zero(qp_z),
     }
 

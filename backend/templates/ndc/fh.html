@@ -234,7 +234,6 @@
 {% if fh_note_mat_images %}
 <div class="page-break"></div>
 <h2>Vérification mât principal supérieur Ø {{ fh_mat_diam|default:"114.3" }}mm</h2>
-<h3>Section : {{ fh_mat_section|default:"TRON 114x3.6" }}</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in fh_note_mat_images %}
@@ -259,7 +258,6 @@
 {% if fh_note_plot_images and not fh_sans_plot and not is_sans_plot %}
 <div class="page-break"></div>
 <h2>Vérification plot métallique {{ fh_plot_section|default:"TCAR 150x5" }}</h2>
-<h3>Section : {{ fh_plot_section|default:"TCAR 150x5" }}</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in fh_note_plot_images %}
@@ -284,7 +282,6 @@
 {% if fh_assemblage_images and not fh_sans_plot and not is_sans_plot %}
 <div class="page-break"></div>
 <h2>VERIFICATION D’ASSEMBLAGES DE LA STRUCTURE</h2>
-<h3>Assemblage entre tube/tube par platine</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in fh_assemblage_images %}

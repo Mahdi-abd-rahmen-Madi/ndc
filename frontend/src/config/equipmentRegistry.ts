@@ -68,11 +68,19 @@ export const AMOD_LABELS: Record<string, string> = {
   abia: 'ABIA (4G)',
   abil: 'ABIL (5G)',
   abio: 'ABIO (4G/5G)',
+  fsmf: 'FSMF (3G)',
+  fbbc: 'FBBC',
+  foc: 'FOC (IP65)',
+  nodebox: 'CPE Nodebox',
   free_amod_asib_4g: 'ASIB (4G)',
   free_amod_asik_5g: 'ASIK (5G)',
   free_amod_abia_4g: 'ABIA (4G)',
   free_amod_abil_5g: 'ABIL (5G)',
   free_amod_abio_4g_5g: 'ABIO (4G/5G)',
+  free_module_systeme_fsmf_3g: 'FSMF (3G)',
+  free_sous_module_fbbc: 'FBBC',
+  free_foc: 'FOC (IP65)',
+  free_cpe_nodebox: 'CPE Nodebox',
 };
 
 export function stripVendorPrefix(ref: string, vendor?: string): string {

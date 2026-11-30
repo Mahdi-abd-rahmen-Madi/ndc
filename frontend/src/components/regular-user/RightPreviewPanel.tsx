@@ -645,7 +645,7 @@ function RightPreviewPanel({
                   const sec = secs[0];
                   const refList = (items?: { reference?: string; quantity?: number }[]) =>
                     (items ?? []).filter(i => i.reference).map(i => `${i.quantity ?? 1}× ${i.reference}`).join(', ');
-                  type Eq = { label: string; ancrage: string; detail: string; scope?: string };
+                  type Eq = { label: string; ancrage: string; detail: string; detailLabel?: string; scope?: string };
                   const shared = [
                     (operator !== 'bouygues' && sec?.hasRrhEquipment)
                       ? { label: 'RRH', ancrage: formatFoundationLabel(sec.rrhFoundationType || sec.equipmentFoundationType), detail: refList(sec.rrhItems) }
@@ -658,6 +658,7 @@ function RightPreviewPanel({
                         label: operator === 'free' ? 'Boîtier jonction FO' : 'Coffret fibre',
                         ancrage: formatFoundationLabel(operator === 'free' ? (sec.boitierJonctionFoundationType || sec.equipmentFoundationType) : (sec.coffretFoundationType || sec.equipmentFoundationType)),
                         detail: operator === 'free' ? `${sec.boitierJonctionQuantity ?? 1}×` : (sec.coffretReference || ''),
+                        detailLabel: operator === 'free' ? 'Quantité' : 'Référence',
                       }
                       : null,
                   ].filter(Boolean) as Eq[];
@@ -681,14 +682,16 @@ function RightPreviewPanel({
                         {all.map((eq, i) => (
                           <div key={i} className="p-3.5 rounded-xl border bg-violet-50/40 border-violet-200/80 text-violet-950 flex items-center justify-between gap-3">
                             <div className="min-w-0">
-                              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
-                                Type d'ancrage • {eq.label}{eq.scope ? ` • ${eq.scope}` : ''}
+                              <span className="text-xs sm:text-sm font-bold text-slate-800 block">
+                                {eq.label}{eq.scope ? ` • ${eq.scope}` : ''}
                               </span>
-                              <span className="text-xs sm:text-sm font-bold text-slate-800 block mt-0.5">
-                                {eq.ancrage}
+                              <span className="text-[11px] text-slate-600 block mt-0.5">
+                                <span className="text-slate-400 font-medium">Type d'ancrage : </span>
+                                <span className="font-semibold text-slate-700">{eq.ancrage}</span>
                               </span>
                               {eq.detail && (
                                 <span className="text-[11px] text-slate-500 block mt-0.5 truncate" title={eq.detail}>
+                                  <span className="text-slate-400 font-medium">{eq.detailLabel ?? 'Référence'} : </span>
                                   {eq.detail}
                                 </span>
                               )}

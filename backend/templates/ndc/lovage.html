@@ -59,8 +59,7 @@
     <p>
         Ce document concerne l’étude d’un mât dans le cadre d’une analyse de faisabilité.<br>
         Ajout d’un mât en tube Ø{{ lovage_mat_diam|default:"88.9" }} mm, d’épaisseur {{ lovage_mat_epaisseur|default:"3.2" }} mm
-        et de longueur {{ lovage_mat_longueur|default:"1500" }} mm supportant {{ lovage_qty_total|default:"1" }}
-        boitier{% if lovage_qty_total > 1 %}s{% endif %} de lovage{% if lovage_has_gps and lovage_has_mdea %}, une antenne GPS et {{ lovage_mdea_item.qty|default:"1" }} convertisseur{% if lovage_mdea_item.qty > 1 %}s{% endif %} MDEA{% elif lovage_has_gps %} et une antenne GPS{% elif lovage_has_mdea %} et {{ lovage_mdea_item.qty|default:"1" }} convertisseur{% if lovage_mdea_item.qty > 1 %}s{% endif %} MDEA{% endif %}.
+        et de longueur {{ lovage_mat_longueur|default:"1500" }} mm supportant {% if lovage_qty_total > 1 %}{{ lovage_qty_total }} boitiers de lovage{% else %}un boitier de lovage{% endif %}{% if lovage_has_gps and lovage_has_mdea %}, une antenne GPS et {{ lovage_mdea_item.qty|default:"1" }} convertisseur{% if lovage_mdea_item.qty > 1 %}s{% endif %} MDEA{% elif lovage_has_gps %} et une antenne GPS{% elif lovage_has_mdea %} et {{ lovage_mdea_item.qty|default:"1" }} convertisseur{% if lovage_mdea_item.qty > 1 %}s{% endif %} MDEA{% endif %}.
         {% if not lovage_sans_plot and not is_sans_plot %}
         Le mât sera fixé sur un plot métallique {{ lovage_plot_section|default:"TCAR 150x5" }} ancrés dans la dalle existante en respectant la norme du DTU.
         {% endif %}
@@ -80,7 +79,7 @@
         <tbody>
             {% for it in lovage_items %}
             <tr>
-                <td>{{ it.name }}</td>
+                <td>{{ it.catalog_reference|default:it.name }}</td>
                 <td class="text-center">{{ it.qty }}</td>
                 <td class="text-center">{{ it.dimensions_str }}</td>
                 <td class="text-center">{{ it.weight_unit_kg|default:it.weight_kg }}</td>
@@ -97,7 +96,7 @@
             {% endfor %}
             {% if lovage_has_gps and lovage_gps_item %}
             <tr>
-                <td>Antenne GPS{% if lovage_gps_item.reference %} ({{ lovage_gps_item.reference }}){% endif %}</td>
+                <td>{{ lovage_gps_item.reference|default:"Antenne GPS" }}</td>
                 <td class="text-center">{{ lovage_gps_item.qty|default:"1" }}</td>
                 <td class="text-center">{{ lovage_gps_item.dimensions_str|default:"N/A" }}</td>
                 <td class="text-center">{{ lovage_gps_item.weight_unit_kg|default:"Négligeable" }}</td>
@@ -106,7 +105,7 @@
             {% endif %}
             {% if lovage_has_mdea and lovage_mdea_item %}
             <tr>
-                <td>MDEA</td>
+                <td>{{ lovage_mdea_item.reference|default:lovage_mdea_item.name|default:"MDEA" }}</td>
                 <td class="text-center">{{ lovage_mdea_item.qty|default:"1" }}</td>
                 <td class="text-center">{{ lovage_mdea_item.dimensions_str|default:"338 x 295 x 140" }}</td>
                 <td class="text-center">{{ lovage_mdea_item.weight_unit_kg|default:"10" }}</td>
@@ -259,7 +258,6 @@
 {% if lovage_note_mat_images %}
 <div class="page-break"></div>
 <h2>Vérification de mât principal {{ lovage_mat_diam|default:"88" }}x{{ lovage_mat_epaisseur|default:"3.2" }} mm</h2>
-<h3>Section : {{ lovage_mat_section|default:"TRON 88x3.2" }}</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in lovage_note_mat_images %}
@@ -284,7 +282,6 @@
 {% if lovage_note_plot_images and not lovage_sans_plot and not is_sans_plot %}
 <div class="page-break"></div>
 <h2>Vérification plot métallique {{ lovage_plot_section|default:"TCAR 150x5" }}</h2>
-<h3>Section : {{ lovage_plot_section|default:"TCAR 150x5" }}</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in lovage_note_plot_images %}
@@ -309,7 +306,6 @@
 {% if lovage_assemblage_images and not lovage_sans_plot and not is_sans_plot %}
 <div class="page-break"></div>
 <h2>Assemblage Mât / Plot métallique</h2>
-<h3>Assemblage entre tube/tube par platine</h3>
 
 <div style="text-align: center; margin-top: 5mm;">
     {% for img in lovage_assemblage_images %}
