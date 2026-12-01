@@ -195,6 +195,23 @@
         "thickness": 240
       },
       "abbreviation": "A9"
+    },
+    {
+      "id": "A10",
+      "name": "Montage A10",
+      "ant4g": {
+        "width": 500,
+        "height": 2800,
+        "weight": 55,
+        "thickness": 250
+      },
+      "ant5g": {
+        "width": 500,
+        "height": 800,
+        "weight": 35,
+        "thickness": 220
+      },
+      "abbreviation": "A10a / A10b"
     }
   ],
   "wind_calculation_rules": {
