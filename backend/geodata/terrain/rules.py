@@ -111,6 +111,16 @@ class TerrainRuleEngineMixin:
                 threshold = conditions.get('distance_threshold_km', 1.0)
                 return 100.0 if self._is_near_physical_coastline(longitude, latitude, threshold_km=threshold) else 0.0
 
+            if rule_name == 'large_lake_fetch':
+                lake_info = self._get_large_lake_fetch_info(
+                    longitude,
+                    latitude,
+                    shoreline_distance_km=conditions.get('shoreline_distance_km', 1.0),
+                    min_fetch_km=conditions.get('min_fetch_km', 5.0),
+                    ray_count=conditions.get('ray_count', 36),
+                )
+                return 100.0 if (lake_info and lake_info.get('qualifies')) else 0.0
+
             if rule_name == 'coastal_exposure':
                 return self._score_coastal_exposure(longitude, latitude, gdf)
 
@@ -326,6 +336,15 @@ class TerrainRuleEngineMixin:
                 return terrain_type in conditions.get('applicable_to_terrain', ['IV']) and self._score_forest_gaps_in_urban(longitude, latitude, gdf) > 0.0
             if rule_name == 'coastline_proximity_1km':
                 return self._is_near_physical_coastline(longitude, latitude, threshold_km=conditions.get('distance_threshold_km', 1.0))
+            if rule_name == 'large_lake_fetch':
+                lake_info = self._get_large_lake_fetch_info(
+                    longitude,
+                    latitude,
+                    shoreline_distance_km=conditions.get('shoreline_distance_km', 1.0),
+                    min_fetch_km=conditions.get('min_fetch_km', 5.0),
+                    ray_count=conditions.get('ray_count', 36),
+                )
+                return bool(lake_info and lake_info.get('qualifies'))
             if rule_name == 'coastal_exposure':
                 return self._has_exposed_coastal_conditions(longitude, latitude, gdf)
             if rule_name == 'dense_urban':
@@ -354,7 +373,7 @@ class TerrainRuleEngineMixin:
         rule = rules.get(rule_name, {})
         if rule_name == 'forest_gaps_in_urban':
             return rule.get('conditions', {}).get('target_terrain', 'IIIa')
-        if rule_name in ('coastline_proximity_1km', 'coastal_exposure'):
+        if rule_name in ('coastline_proximity_1km', 'coastal_exposure', 'large_lake_fetch'):
             return '0'
         if rule_name == 'dense_urban':
             return 'IV'
@@ -404,6 +423,26 @@ class TerrainRuleEngineMixin:
             if rule_name == 'coastline_proximity_1km':
                 threshold = rule.get('conditions', {}).get('distance_threshold_km', 1.0)
                 return f"Coastline proximity: Within {threshold:.1f}km of the physical coastline"
+
+            if rule_name == 'large_lake_fetch':
+                conditions = rule.get('conditions', {})
+                min_fetch_km = conditions.get('min_fetch_km', 5.0)
+                lake_info = self._get_large_lake_fetch_info(
+                    longitude,
+                    latitude,
+                    shoreline_distance_km=conditions.get('shoreline_distance_km', 1.0),
+                    min_fetch_km=min_fetch_km,
+                    ray_count=conditions.get('ray_count', 36),
+                )
+                if lake_info:
+                    az = lake_info.get('best_azimuth_deg')
+                    az_str = f", azimuth {az:.0f}°" if az is not None else ""
+                    return (
+                        f"Large lake exposure (EC1 Cat. 0): {lake_info['distance_m']:.0f}m from "
+                        f"{lake_info['lake_name']} with >= {lake_info['max_fetch_km']:.1f}km open-water fetch"
+                        f"{az_str} (threshold {min_fetch_km:.1f}km)"
+                    )
+                return f"Large lake exposure (EC1 Cat. 0): >= {min_fetch_km:.1f}km open-water fetch"
 
             if rule_name == 'coastal_exposure':
                 extent_data = self._calculate_spatial_extent_percentages(longitude, latitude, gdf, 2.0)

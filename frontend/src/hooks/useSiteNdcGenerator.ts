@@ -314,6 +314,14 @@ export function useSiteNdcGenerator({
           ? getTerrainDetails(sector.lookupResult.equipment[0], sector.lookupResult.detected_terrain_type)
           : null;
 
+        const isCas2 = structureCase === 'cas2';
+        const defaultSecondaryMastSection = isCas2 ? 'TRON 88x3.2' : 'TRON 76x5';
+        const resolvedSecondaryMastSection = isCas2
+          ? 'TRON 88x3.2'
+          : (firstEqDetails?.matSecondaire || sector.matSecondaire || defaultSecondaryMastSection);
+        const cas2Mast4gLengthM = Number(((Number(sector.ant4gConfig.height) || 2800) / 1000).toFixed(2));
+        const cas2Mast5gLengthM = Number(Math.max(1.0, (Number(sector.ant5gConfig.height) || 800) / 1000).toFixed(2));
+
         const payload = {
           schema_version: "1.0",
           operateur: operator,
@@ -346,11 +354,18 @@ export function useSiteNdcGenerator({
             mat_principal: firstEqDetails?.matPrincipal || sector.matPrincipal || 'TRON 139x6.3',
             plot_metallique: firstEqDetails?.plotMetallique || sector.plotMetallique || 'TCAR 200x5',
             bras_de_deport: firstEqDetails?.brasDeDeport || sector.brasDeDeport || 'TCAR 50x5',
-            mat_secondaire: firstEqDetails?.matSecondaire || sector.matSecondaire || 'TRON 76x5',
+            bras_length_m: 0.3,
+            mat_secondaire: resolvedSecondaryMastSection,
+            ...(isCas2 ? {
+              mat_antenne_4g: 'TRON 88x3.2',
+              mast_4g_section: 'TRON 88x3.2',
+              mast_4g_length_m: cas2Mast4gLengthM,
+              mast_5g_length_m: cas2Mast5gLengthM,
+            } : {}),
             material_name: 'S 235',
             plot_section: firstEqDetails?.plotMetallique || sector.plotMetallique || 'TCAR 200x5',
             bras_section: firstEqDetails?.brasDeDeport || sector.brasDeDeport || 'TCAR 50x5',
-            mast_5g_section: firstEqDetails?.matSecondaire || sector.matSecondaire || 'TRON 76x5',
+            mast_5g_section: resolvedSecondaryMastSection,
             mast_section: firstEqDetails?.matPrincipal || sector.matPrincipal || 'TRON 139x6.3',
             nombre_secteurs: groupIndicesCount,
             echelle: selectedEchelle

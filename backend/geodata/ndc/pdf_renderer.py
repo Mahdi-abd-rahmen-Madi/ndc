@@ -19,6 +19,8 @@ from utils.domain_constants import (
     LOVAGE_DEFAULT_PLOT_HEIGHT_M,
     LOVAGE_DEFAULT_PLOT_SECTION,
     normalize_operator,
+    normalize_structure_case,
+    resolve_antenna_case_geometry,
     resolve_fh_mast_profile,
     resolve_sans_plot,
     resolve_support_has_echelle,
@@ -121,16 +123,32 @@ def generate_ndc_pdf(
     context['client_name'] = site_info.get('client') or active_data.get('client_name') or '[CLIENT]'
     context['current_date'] = datetime.now().strftime("%d/%m/%Y")
 
-    # Page 3 Variables Mapping
-    structure_data = active_data.get('structure', {})
+    # Page 3 & Page 5 Variables Mapping
+    structure_data = active_data.get('structure', {}) or {}
+    worker_struct_params = res_data.get('structure_params') if isinstance(res_data.get('structure_params'), dict) else {}
+    effective_structure = {**structure_data, **{k: v for k, v in worker_struct_params.items() if v is not None}}
+    antenna_4g = active_data.get('antenna_4g', {}) or {}
+    antenna_5g = active_data.get('antenna_5g', {}) or {}
+
+    case_geom = resolve_antenna_case_geometry(effective_structure, antenna_4g, antenna_5g)
+    structure_case = case_geom['structure_case']
+    is_cas2 = structure_case == 'cas2'
+    context['structure_case'] = structure_case
+    context['is_cas2'] = is_cas2
+    context['structure_case_label'] = case_geom['structure_case_label']
+
     parse_dimensions = _parse_section_dimensions
 
-    mat_principal_str = structure_data.get('mat_principal') or ''
+    mat_principal_str = (
+        effective_structure.get('mat_principal')
+        or effective_structure.get('mast_section')
+        or (case_geom['main_mast_section'] if is_cas2 else '')
+    )
     diam_4g, epaisseur_4g = parse_dimensions(mat_principal_str)
     context['mat_4g_diam'] = diam_4g or '[DIAM_4G]'
     context['mat_4g_epaisseur'] = epaisseur_4g or '[EPAISSEUR_4G]'
 
-    mast_height_m = structure_data.get('mast_height_m') or structure_data.get('hauteur_mat_m')
+    mast_height_m = effective_structure.get('mast_height_m') or effective_structure.get('hauteur_mat_m')
     if mast_height_m:
         try:
             context['mat_4g_longueur'] = int(float(mast_height_m) * 1000)
@@ -139,24 +157,42 @@ def generate_ndc_pdf(
     else:
         context['mat_4g_longueur'] = '[LONGUEUR_4G]'
 
-    mat_secondaire_str = structure_data.get('mat_secondaire') or ''
-    diam_5g, epaisseur_5g = parse_dimensions(mat_secondaire_str)
-    context['mat_5g_diam'] = diam_5g or '[DIAM_5G]'
-    context['mat_5g_epaisseur'] = epaisseur_5g or '[EPAISSEUR_5G]'
-    context['mat_5g_longueur'] = 1000
+    if is_cas2:
+        diam_ant_4g, epaisseur_ant_4g = parse_dimensions(case_geom['mast_4g_section'])
+        context['mat_ant_4g_diam'] = diam_ant_4g or '88'
+        context['mat_ant_4g_epaisseur'] = epaisseur_ant_4g or '3.2'
+        context['mat_ant_4g_longueur_m'] = _strip_trailing_zero(case_geom['mast_4g_length_m'])
+        context['mat_ant_4g_longueur'] = int(round(float(case_geom['mast_4g_length_m']) * 1000))
 
-    bras_str = structure_data.get('bras_de_deport') or 'TCAR 50x5'
+        diam_5g, epaisseur_5g = parse_dimensions(case_geom['mast_5g_section'])
+        context['mat_5g_diam'] = diam_5g or '88'
+        context['mat_5g_epaisseur'] = epaisseur_5g or '3.2'
+        context['mat_5g_longueur_m'] = _strip_trailing_zero(case_geom['mast_5g_length_m'])
+        context['mat_5g_longueur'] = int(round(float(case_geom['mast_5g_length_m']) * 1000))
+    else:
+        mat_secondaire_str = effective_structure.get('mat_secondaire') or effective_structure.get('mast_5g_section') or ''
+        diam_5g, epaisseur_5g = parse_dimensions(mat_secondaire_str)
+        context['mat_5g_diam'] = diam_5g or '[DIAM_5G]'
+        context['mat_5g_epaisseur'] = epaisseur_5g or '[EPAISSEUR_5G]'
+        context['mat_5g_longueur'] = 1000
+        context['mat_5g_longueur_m'] = '1.0'
+
+    bras_str = effective_structure.get('bras_de_deport') or effective_structure.get('bras_section') or 'TCAR 50x5'
     diam_bras, epaisseur_bras = parse_dimensions(bras_str)
     context['bras_deport_diam'] = diam_bras or '[DIAM_BRAS]'
     context['bras_deport_epaisseur'] = epaisseur_bras or '[EPAISSEUR_BRAS]'
-    context['bras_deport_longueur'] = 300
+    context['bras_deport_longueur_m'] = _strip_trailing_zero(case_geom['bras_length_m'])
+    context['bras_deport_longueur'] = int(round(float(case_geom['bras_length_m']) * 1000))
 
-    plot_str = structure_data.get('plot_metallique') or ''
+    plot_str = (
+        effective_structure.get('plot_metallique')
+        or effective_structure.get('plot_section')
+        or (case_geom['plot_section'] if is_cas2 else '')
+    )
     diam_plot, epaisseur_plot = parse_dimensions(plot_str)
     context['plot_diam'] = diam_plot or '[PLOT_DIAM]'
     context['plot_epaisseur'] = epaisseur_plot or '[PLOT_EPAISSEUR]'
 
-    antenna_4g = active_data.get('antenna_4g', {})
     a4g_w = antenna_4g.get('largeur_mm') or antenna_4g.get('width_mm')
     a4g_h = antenna_4g.get('hauteur_mm') or antenna_4g.get('height_mm')
     a4g_t = antenna_4g.get('epaisseur_mm') or antenna_4g.get('thickness_mm')
@@ -166,7 +202,6 @@ def generate_ndc_pdf(
         context['ant_4g_dims'] = '[ANT_4G_DIMS]'
     context['ant_4g_weight'] = antenna_4g.get('poids_kg') or antenna_4g.get('weight_dan') or '[ANT_4G_WEIGHT]'
 
-    antenna_5g = active_data.get('antenna_5g', {})
     a5g_w = antenna_5g.get('largeur_mm') or antenna_5g.get('width_mm')
     a5g_h = antenna_5g.get('hauteur_mm') or antenna_5g.get('height_mm')
     a5g_t = antenna_5g.get('epaisseur_mm') or antenna_5g.get('thickness_mm')

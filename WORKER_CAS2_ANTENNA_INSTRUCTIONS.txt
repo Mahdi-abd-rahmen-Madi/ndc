@@ -1,0 +1,373 @@
+================================================================================
+ROBOT STRUCTURAL ANALYSIS WORKER - CAS 2 ANTENNA (MAT + PLOT | BRAS SEPARES)
+================================================================================
+
+1. CONTEXT & SCOPE
+--------------------------------------------------------------------------------
+Reference document: `backend/templates/antenne/cas2_template1.docx`
+Reference visual  : `frontend/public/cas2.png`
+
+**Cas 2 (`structure_case == "cas2"`)** — *"Cas 2 – Mât + Plot | Ant. 4G/5G – bras séparés"*
+is now active across the Django backend and React frontend:
+
+  - **Difference vs Cas 1**:
+      * In **Cas 1**, the 4G antenna is mounted directly on the main mast
+        (Axis 1), and ONLY the 5G antenna is on a secondary mast supported by
+        2 offset arms (Axis 2).
+      * In **Cas 2**, BOTH the 4G antenna AND the 5G antenna are mounted on
+        their own dedicated secondary masts (`TRON 88x3.2`), each supported by
+        two offset arms (`TCAR 50x5`, length `0.30 m`) on opposite sides of the
+        central main mast (`TRON 139x6.3`):
+          - **Axis 1 (Left / `-X` or `-Y`)**: Dedicated 4G antenna mast
+            (`Mat antenne 4G`: `TRON 88x3.2`, length `mast_4g_length_m`,
+            default `2.80 m` = `antenna_4g.hauteur_mm / 1000`) connected to the
+            main mast via **2 offset arms** (`TCAR 50x5`, `0.30 m`).
+          - **Axis 2 (Center / `0, 0`)**: Main tubular mast (`Mat principal`:
+            `TRON 139x6.3`, length `hauteur_mat_m`, e.g. `4.00 m`) fixed on the
+            metal plot (`Plot`: `TCAR 200x5`, height `plot_height_m`, e.g.
+            `0.30 m` or `0.50 m`).
+          - **Axis 3 (Right / `+X` or `+Y`)**: Dedicated 5G antenna mast
+            (`Mat antenne 5G`: `TRON 88x3.2`, length `mast_5g_length_m`,
+            default `1.00 m` = `max(1.0, antenna_5g.hauteur_mm / 1000)`)
+            connected to the main mast via **2 offset arms** (`TCAR 50x5`,
+            `0.30 m`).
+
+  - **Backend & Frontend already ready**:
+      * `MontageSelectionModal.tsx` enables **Cas 2** for `Site Neuf`.
+      * `useSiteNdcGenerator.ts` sends `structure.structure_case = "cas2"` along
+        with `mast_4g_section`, `mast_4g_length_m`, `mast_5g_section`,
+        `mast_5g_length_m`, `bras_section`, `bras_length_m`, `mat_principal`,
+        `plot_section`, `echelle`.
+      * `backend/api/serializers.py` (`StructureSerializer`) and
+        `backend/api/views.py` validate & normalize all Cas 2 geometry fields.
+      * `backend/utils/ndc_hash.py` isolates `cas2` hashes from `cas1`.
+      * `backend/geodata/ndc/pdf_renderer.py`, `page_3.html`, and `page_5.html`
+        render the Cas 2 description and the 5-row "Géométrie des pièces" table
+        matching `cas2_template1.docx`.
+      * Auxiliary stages (FH, RRH, RRU, Boîtier de Lovage, TD) continue to run
+        unchanged alongside Cas 2 when enabled in composite jobs.
+
+
+2. PAYLOAD PARSING ON THE WORKER
+--------------------------------------------------------------------------------
+Incoming `input_data` excerpt from Django for a Cas 2 job:
+
+```json
+{
+  "environment": {
+    "region": 2,
+    "terrain_type": "IIIa",
+    "building_height_m": 15.0,
+    "plot_height_m": 0.3
+  },
+  "structure": {
+    "structure_case": "cas2",
+    "hauteur_mat_m": 4.0,
+    "mat_principal": "TRON 139x6.3",
+    "mast_section": "TRON 139x6.3",
+    "plot_metallique": "TCAR 200x5",
+    "plot_section": "TCAR 200x5",
+    "bras_de_deport": "TCAR 50x5",
+    "bras_section": "TCAR 50x5",
+    "bras_length_m": 0.3,
+    "mat_antenne_4g": "TRON 88x3.2",
+    "mast_4g_section": "TRON 88x3.2",
+    "mast_4g_length_m": 2.8,
+    "mat_secondaire": "TRON 88x3.2",
+    "mast_5g_section": "TRON 88x3.2",
+    "mast_5g_length_m": 1.0,
+    "material_name": "S 235",
+    "nombre_secteurs": 3,
+    "echelle": "Echelle Söll"
+  },
+  "antenna_4g": {
+    "model": "Antenne 4G",
+    "hauteur_mm": 2800,
+    "largeur_mm": 500,
+    "epaisseur_mm": 250,
+    "poids_kg": 55
+  },
+  "antenna_5g": {
+    "model": "Antenne 5G",
+    "hauteur_mm": 800,
+    "largeur_mm": 500,
+    "epaisseur_mm": 220,
+    "poids_kg": 35
+  }
+}
+```
+
+Recommended worker parsing helper:
+```python
+def parse_cas2_geometry(input_data: dict) -> dict:
+    struct = input_data.get("structure") or {}
+    env = input_data.get("environment") or {}
+    ant_4g = input_data.get("antenna_4g") or {}
+    ant_5g = input_data.get("antenna_5g") or {}
+
+    h_mat = float(struct.get("hauteur_mat_m") or 4.0)
+    h_plot = float(
+        env.get("plot_height_m")
+        or struct.get("hauteur_plot_m")
+        or struct.get("plot_h_m")
+        or 0.30
+    )
+    a4g_h_m = float(ant_4g.get("hauteur_mm") or 2800.0) / 1000.0
+    a5g_h_m = float(ant_5g.get("hauteur_mm") or 800.0) / 1000.0
+
+    mast_4g_len = float(struct.get("mast_4g_length_m") or round(a4g_h_m, 2))
+    mast_5g_len = float(struct.get("mast_5g_length_m") or round(max(1.0, a5g_h_m), 2))
+    bras_len = float(struct.get("bras_length_m") or 0.30)
+
+    return {
+        "structure_case": "cas2",
+        "material_name": struct.get("material_name") or "S 235",
+        "h_plot_m": h_plot,
+        "h_mat_m": h_mat,
+        "plot_section": struct.get("plot_section") or struct.get("plot_metallique") or "TCAR 200x5",
+        "main_mast_section": struct.get("mast_section") or struct.get("mat_principal") or "TRON 139x6.3",
+        "bras_section": struct.get("bras_section") or struct.get("bras_de_deport") or "TCAR 50x5",
+        "bras_length_m": bras_len,
+        "mast_4g_section": struct.get("mast_4g_section") or struct.get("mat_antenne_4g") or "TRON 88x3.2",
+        "mast_4g_length_m": mast_4g_len,
+        "mast_5g_section": struct.get("mast_5g_section") or struct.get("mat_secondaire") or "TRON 88x3.2",
+        "mast_5g_length_m": mast_5g_len,
+    }
+```
+
+Routing in the worker entry point:
+```python
+struct = input_data.get("structure") or {}
+structure_case = str(struct.get("structure_case") or "cas1").strip().lower()
+
+if structure_case == "cas1":
+    run_antenna_cas1(...)
+elif structure_case == "cas2":
+    run_antenna_cas2(...)
+else:
+    raise ValueError(f"Unsupported structure_case: {structure_case}")
+```
+
+
+3. ROBOT 3D GEOMETRY SPECIFICATION (CAS 2)
+--------------------------------------------------------------------------------
+From `cas2_template1.docx` (Géométrie des pièces) and `frontend/public/cas2.png`:
+
+  | Type de barre   | Section (default) | Longueur (m)                      | Qty |
+  |-----------------|-------------------|-----------------------------------|-----|
+  | Plot            | `TCAR 200x5`      | `h_plot_m` (e.g. `0.30` / `0.50`) | 1   |
+  | Bras de déport  | `TCAR 50x5`       | `bras_length_m` (`0.30`)          | 4   |
+  | Mat principal   | `TRON 139x6.3`    | `h_mat_m` (e.g. `4.00`)           | 1   |
+  | Mat antenne 4G  | `TRON 88x3.2`     | `mast_4g_length_m` (e.g. `2.80`)  | 1   |
+  | Mat antenne 5G  | `TRON 88x3.2`     | `mast_5g_length_m` (e.g. `1.00`)  | 1   |
+
+Material for all steel bars: **`S 235`** (Eurocode 3 / NF EN 1993-1-1).
+Base support: **Encastrement (Fixed support: UX, UY, UZ, RX, RY, RZ)** at the
+base of the Plot (`Z = 0.0`).
+
+### Coordinate Layout (3 Vertical Axes: Axis 1, Axis 2, Axis 3)
+
+Let:
+  - `z_plot_top = h_plot_m`
+  - `z_top      = h_plot_m + h_mat_m` (top of main mast)
+  - `L_bras     = bras_length_m` (`0.30 m`)
+
+1. **Axis 2 — Central Main Mast & Plot (`X = 0.0, Y = 0.0`)**:
+   - **Plot (`TCAR 200x5`)**: from `Z = 0.0` to `Z = z_plot_top`.
+     Base node at `(0, 0, 0)` has fixed support (`Encastrement`).
+   - **Main Mast (`TRON 139x6.3`)**: from `Z = z_plot_top` to `Z = z_top`.
+     Split with intermediate nodes at the exact elevations where the 4G and 5G
+     offset arms attach so all arm-to-mast connections are rigid node-to-node
+     joints.
+
+2. **Axis 1 — Dedicated 4G Antenna Mast (`X = -L_bras, Y = 0.0`)** (opposite side from 5G):
+   - **Vertical span**:
+       * Top of 4G mast: `z_4g_top = z_top` (flush with or `~0.0–0.05 m` below
+         main mast top, matching `cas2.png`).
+       * Bottom of 4G mast: `z_4g_bot = max(z_plot_top + 0.10, z_4g_top - mast_4g_length_m)`.
+       * Guard: if `mast_4g_length_m` exceeds available main mast height
+         (`h_mat_m - 0.10`), clamp `z_4g_bot = z_plot_top + 0.10` and align
+         the bar length accordingly.
+   - **2 Offset Arms for 4G (`TCAR 50x5`, length `L_bras = 0.30 m`)**:
+       * Upper 4G arm at `z_arm_4g_top = z_4g_top - 0.15` (approx. 15 cm below
+         4G mast top): connects `(0, 0, z_arm_4g_top)` -> `(-L_bras, 0, z_arm_4g_top)`.
+       * Lower 4G arm at `z_arm_4g_bot = z_4g_bot + 0.15` (approx. 15 cm above
+         4G mast bottom): connects `(0, 0, z_arm_4g_bot)` -> `(-L_bras, 0, z_arm_4g_bot)`.
+   - **4G Secondary Mast (`TRON 88x3.2`)**:
+       * Vertical bars along `X = -L_bras, Y = 0.0` from `z_4g_bot` through
+         `z_arm_4g_bot`, `z_arm_4g_top`, to `z_4g_top`.
+
+3. **Axis 3 — Dedicated 5G Antenna Mast (`X = +L_bras, Y = 0.0`)**:
+   - **Vertical span**:
+       * Top of 5G mast: `z_5g_top = z_top - 0.05` (or `z_top`, matching `cas2.png`).
+       * Bottom of 5G mast: `z_5g_bot = max(z_plot_top + 0.10, z_5g_top - mast_5g_length_m)`.
+   - **2 Offset Arms for 5G (`TCAR 50x5`, length `L_bras = 0.30 m`)**:
+       * Upper 5G arm at `z_arm_5g_top = z_5g_top - 0.15`:
+         connects `(0, 0, z_arm_5g_top)` -> `(+L_bras, 0, z_arm_5g_top)`.
+       * Lower 5G arm at `z_arm_5g_bot = z_5g_bot + 0.15`:
+         connects `(0, 0, z_arm_5g_bot)` -> `(+L_bras, 0, z_arm_5g_bot)`.
+   - **5G Secondary Mast (`TRON 88x3.2`)**:
+       * Vertical bars along `X = +L_bras, Y = 0.0` from `z_5g_bot` through
+         `z_arm_5g_bot`, `z_arm_5g_top`, to `z_5g_top`.
+
+NOTE: Keep the exact same Robot axis convention (`X` = lateral / axis-to-axis
+plane, `Y` = antenna front/back normal, `Z` = vertical up) as Cas 1 so the 3D
+camera view matches `frontend/public/cas2.png` and wind directions (`±X`, `±Y`)
+remain 100% consistent with Cas 1.
+
+
+4. EC1 WIND CALCULATIONS & LOAD APPLICATION
+--------------------------------------------------------------------------------
+Use the exact same Eurocode 1 (EN 1991-1-4/NA) chain as Cas 1:
+  - `z_ref = h_batiment + h_mat_m + h_plot_m`
+  - `kr    = 0.19 * (z0 / 0.05) ** 0.07`
+  - `cr(z) = kr * ln(z_ref / z0)`
+  - `Vm    = cr(z) * 1.0 * Vb`
+  - `Iv(z) = 1.0 / ln(z_ref / z0)`
+  - `qp    = (1 + 7 * Iv(z)) * 0.5 * 1.25 * Vm**2 / 10.0`  [daN/m²]
+
+Wind forces (`cs*cd = 1.0`):
+  - **Main mast (`TRON 139x6.3`, `D = 0.139 m`)**:
+      `Fw_mast = 1.0 * 1.0 * D_main * qp`  [daN/ml]
+      Applied as uniform bar load along the main mast (`±X` and `±Y`).
+  - **Secondary masts (`TRON 88x3.2`, `D = 0.088 m`)**:
+      `Fw_sec = 1.0 * 1.0 * D_sec * qp`  [daN/ml]
+      Applied as uniform bar load along both the 4G mast (Axis 1) and 5G mast
+      (Axis 3) in `±X` and `±Y` (or matching Cas 1 convention for secondary
+      masts).
+  - **Antenne 4G** (`H_4g x W_4g x T_4g`, weight `P_4g` in daN):
+      * `Fw_4g_front = 1.0 * cf_4g_front * (H_4g * W_4g) * qp`  [daN]
+      * `Fw_4g_lat   = 1.0 * cf_4g_lat   * (H_4g * T_4g) * qp`  [daN]
+      * Applied **on the 4G secondary mast (Axis 1)** — split equally across its
+        2 mounting bracket nodes (`z_arm_4g_top` and `z_arm_4g_bot`) or as a
+        uniform load along the 4G mast between `z_4g_bot` and `z_4g_top`
+        (matching Cas 1's antenna load distribution method).
+  - **Antenne 5G** (`H_5g x W_5g x T_5g`, weight `P_5g` in daN):
+      * `Fw_5g_front = 1.0 * cf_5g_front * (H_5g * W_5g) * qp`  [daN]
+      * `Fw_5g_lat   = 1.0 * cf_5g_lat   * (H_5g * T_5g) * qp`  [daN]
+      * Applied **on the 5G secondary mast (Axis 3)** — split equally across its
+        2 mounting bracket nodes (`z_arm_5g_top` and `z_arm_5g_bot`) or as a
+        uniform load along the 5G mast between `z_5g_bot` and `z_5g_top`.
+
+
+5. LOAD CASES & COMBINATIONS
+--------------------------------------------------------------------------------
+Identical to Cas 1 and `cas2_template1.docx`:
+
+  - **Case 1 — `PP`**: Self-weight (`Poids propre`) of all steel bars.
+  - **Case 2 — `PE`**: Equipment weights (`Poids équipements`):
+      * Antenne 4G (`-P_4g` daN along Z) applied on **Axis 1 (4G mast)**.
+      * Antenne 5G (`-P_5g` daN along Z) applied on **Axis 3 (5G mast)**.
+      * Echelle (`-15` daN along Z, or `-15 * h` if height-based as in Cas 1)
+        applied on **Axis 2 (Main mast)** ONLY when `has_echelle == True`
+        (determined from `input_data["structure"]["echelle"]`).
+  - **Case 3 — `CH`** (Accidental / `I_CN_ACCIDENTAL`, ONLY when `has_echelle == True`):
+      * NF EN 795 Class A1 fall-arrest load at the **top node of the Main Mast
+        (Axis 2, `Z = z_top`)**:
+          - `Fh = 2.2 kN` (`220 daN`)
+          - `Fv = -9.8 kN` (`-980 daN` downward along Z)
+  - **Cases 4–7** (or 3–6 if `has_echelle == False`):
+      * `Vent +X`, `Vent -X`, `Vent +Y`, `Vent -Y`.
+
+  - **Combinations** (identical to `cas2_template1.docx` table):
+      * `ELU/ 1..10`:
+          - `1*1.35 + 2*1.35`
+          - `1*1.35 + 2*1.35 + (4|5|6|7)*1.50`
+          - `1*1.00 + 2*1.00`
+          - `1*1.00 + 2*1.00 + (4|5|6|7)*1.50`
+      * `ELS:CAR/ 1..5`: `1*1.00 + 2*1.00 [+ (4|5|6|7)*1.00]`
+      * `ELS:FRE/ 1..5`: `1*1.00 + 2*1.00 [+ (4|5|6|7)*0.20]`
+      * `ELS:QPR/ 1`   : `1*1.00 + 2*1.00`
+      * `ACC:ACC/ 1..2` (when `has_echelle == True`):
+          - `ACC:ACC/ 1`: `1*1.00 + 2*1.00 + 3*1.00`
+          - `ACC:ACC/ 2`: `1*1.00 + 2*1.00`
+
+
+6. VERIFICATION & ASSEMBLAGE MAT/PLOT
+--------------------------------------------------------------------------------
+1. **Steel Member Verification (EC3, ELU + ELS + ACC)**:
+   - Verify all members: Main mast (`TRON 139x6.3`), Plot (`TCAR 200x5`),
+     4G secondary mast (`TRON 88x3.2`), 5G secondary mast (`TRON 88x3.2`),
+     and all 4 offset arms (`TCAR 50x5`).
+   - Capture the Robot verification screenshot (`job_<id>_verification.jpg`).
+   - Export the RTF calculation note for the main mast (`TRON 139x6.3`),
+     identical to Cas 1.
+
+2. **Assemblage Mat/Plot métallique** (from `cas2_template1.docx`):
+   - Connection between **Main Mast (`TRON 139x6.3`)** and **Plot (`TCAR 200x5`)**
+     at node `(0, 0, z_plot_top)`:
+       * Platine & contre-platine: `350 x 350 x 10 mm`
+       * Bolts: 4 boulons `M14` (entraxe `300 x 300 mm`, pince `25 mm`)
+   - Export the RTF assemblage note (identical upload key & path to Cas 1).
+
+
+7. ARTIFACTS & `result_data` CONTRACT
+--------------------------------------------------------------------------------
+Keep the EXACT same upload keys and artifact filenames as Cas 1 (no new upload
+keys are required for Cas 2):
+  - `screenshot`               : 3D view of the Cas 2 model (`job_<id>_3d_view.jpg`)
+  - `verification_screenshot`  : ELU/ELS verification table (`job_<id>_verification.jpg`)
+  - `note_de_calcul`           : Main mast RTF note
+  - `assemblage_note`          : Mat/Plot assemblage RTF note
+
+Inside `result_data`, echo `structure_params` and `wind` so Django's PDF
+renderer uses the worker's exact calculated values as the single source of truth:
+
+```json
+{
+  "structure_params": {
+    "structure_case": "cas2",
+    "mat_principal": "TRON 139x6.3",
+    "mast_section": "TRON 139x6.3",
+    "hauteur_mat_m": 4.0,
+    "plot_metallique": "TCAR 200x5",
+    "plot_section": "TCAR 200x5",
+    "hauteur_plot_m": 0.3,
+    "bras_de_deport": "TCAR 50x5",
+    "bras_section": "TCAR 50x5",
+    "bras_length_m": 0.3,
+    "mat_antenne_4g": "TRON 88x3.2",
+    "mast_4g_section": "TRON 88x3.2",
+    "mast_4g_length_m": 2.8,
+    "mat_secondaire": "TRON 88x3.2",
+    "mast_5g_section": "TRON 88x3.2",
+    "mast_5g_length_m": 1.0,
+    "material_name": "S 235"
+  },
+  "wind": {
+    "z_ref_m": 19.3,
+    "vb0": 24.0,
+    "kr": 0.21,
+    "cr": 0.96,
+    "vm": 23.04,
+    "iv": 0.22,
+    "qp_dan_m2": 84.12,
+    "fw_mast_dan_m": 11.69,
+    "fw_4g_front_dan": 117.77,
+    "fw_4g_lat_dan": 58.88,
+    "fw_5g_front_dan": 33.65,
+    "fw_5g_lat_dan": 14.81
+  }
+}
+```
+
+
+8. VERIFICATION CHECKLIST
+--------------------------------------------------------------------------------
+- [ ] `structure_case == "cas1"` (or omitted) still runs the existing Cas 1
+      handler with zero regressions.
+- [ ] `structure_case == "cas2"` builds the 3-axis model (Axis 1: 4G mast
+      `TRON 88x3.2` on 2 arms `TCAR 50x5`; Axis 2: Main mast `TRON 139x6.3` on
+      Plot `TCAR 200x5`; Axis 3: 5G mast `TRON 88x3.2` on 2 arms `TCAR 50x5`).
+- [ ] 4G antenna weight and wind loads are applied on Axis 1 (NOT on the main
+      mast), and 5G antenna weight and wind loads are applied on Axis 3.
+- [ ] `CH` fall-arrest load (`Fh = 220 daN`, `Fv = -980 daN`) is applied at the
+      top of Axis 2 (Main mast) when `has_echelle == True`, and omitted when
+      `echelle` is `"Pas d'échelle"`.
+- [ ] Main mast verification RTF, ELU/ELS screenshot, 3D screenshot, and
+      Mat/Plot assemblage RTF (`350x350x10`, 4x M14) are all uploaded.
+- [ ] `result_data["structure_params"]["structure_case"] == "cas2"` is echoed
+      along with all 5 member sections and lengths.
+- [ ] Composite jobs (`cas2` + FH / RRH / RRU / Lovage / TD) execute the Cas 2
+      primary stage followed by each enabled auxiliary stage cleanly.
+================================================================================

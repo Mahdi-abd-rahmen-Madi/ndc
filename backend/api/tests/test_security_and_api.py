@@ -109,6 +109,73 @@ class SecurityAndDomainUtilsTest(SimpleTestCase):
         self.assertFalse(ser_bad.is_valid())
         self.assertIn("structure_case", str(ser_bad.errors))
 
+    def test_cas2_geometry_serializer_and_templates(self):
+        from django.template.loader import render_to_string
+        from api.serializers import CalculationPayloadSerializer
+        from utils.domain_constants import resolve_antenna_case_geometry
+
+        ant_4g = {"model": "Ant 4G", "hauteur_mm": 2800, "largeur_mm": 500, "epaisseur_mm": 250, "poids_kg": 55}
+        ant_5g = {"model": "Ant 5G", "hauteur_mm": 800, "largeur_mm": 500, "epaisseur_mm": 220, "poids_kg": 35}
+
+        # Geometry defaults for Cas 2 (from cas2_template1.docx)
+        geom = resolve_antenna_case_geometry({"structure_case": "cas2"}, ant_4g, ant_5g)
+        self.assertEqual(geom["structure_case"], "cas2")
+        self.assertEqual(geom["main_mast_section"], "TRON 139x6.3")
+        self.assertEqual(geom["plot_section"], "TCAR 200x5")
+        self.assertEqual(geom["bras_section"], "TCAR 50x5")
+        self.assertEqual(geom["bras_length_m"], 0.3)
+        self.assertEqual(geom["mast_4g_section"], "TRON 88x3.2")
+        self.assertEqual(geom["mast_4g_length_m"], 2.8)
+        self.assertEqual(geom["mast_5g_section"], "TRON 88x3.2")
+        self.assertEqual(geom["mast_5g_length_m"], 1.0)
+
+        # Serializer preserves Cas 2 fields without stripping them
+        payload = {
+            "environment": {"region": 2, "terrain_type": "IIIa", "building_height_m": 15, "plot_height_m": 0.3},
+            "structure": {
+                "structure_case": "cas2",
+                "hauteur_mat_m": 4.0,
+                "mat_principal": "TRON 139x6.3",
+                "plot_metallique": "TCAR 200x5",
+                "bras_de_deport": "TCAR 50x5",
+                "bras_length_m": 0.3,
+                "mast_4g_section": "TRON 88x3.2",
+                "mast_4g_length_m": 2.8,
+                "mast_5g_section": "TRON 88x3.2",
+                "mast_5g_length_m": 1.0,
+                "echelle": "Echelle Söll",
+            },
+            "antenna_4g": ant_4g,
+            "antenna_5g": ant_5g,
+        }
+        ser = CalculationPayloadSerializer(data=payload)
+        self.assertTrue(ser.is_valid(), ser.errors)
+        s_valid = ser.validated_data["structure"]
+        self.assertEqual(s_valid["structure_case"], "cas2")
+        self.assertEqual(s_valid["mast_4g_section"], "TRON 88x3.2")
+        self.assertEqual(s_valid["mast_4g_length_m"], 2.8)
+        self.assertEqual(s_valid["mast_5g_length_m"], 1.0)
+        self.assertEqual(s_valid["bras_de_deport"], "TCAR 50x5")
+        self.assertEqual(s_valid["echelle"], "Echelle Söll")
+
+        # page_5.html renders 5-row Cas 2 geometry table vs 4-row Cas 1 table
+        ctx_base = {
+            "plot_diam": "200", "plot_epaisseur": "5", "plot_height_m": "0.3",
+            "bras_deport_diam": "50", "bras_deport_epaisseur": "5", "bras_deport_longueur_m": "0.3",
+            "mat_4g_diam": "139", "mat_4g_epaisseur": "6.3", "hauteur_mat_m": "4",
+            "mat_ant_4g_diam": "88", "mat_ant_4g_epaisseur": "3.2", "mat_ant_4g_longueur_m": "2.8",
+            "mat_5g_diam": "88", "mat_5g_epaisseur": "3.2", "mat_5g_longueur_m": "1",
+        }
+        html_cas2 = render_to_string("ndc/page_5.html", {**ctx_base, "is_cas2": True})
+        self.assertIn("Mat antenne 4G", html_cas2)
+        self.assertIn("Mat antenne 5G", html_cas2)
+        self.assertIn("TRON 88x3.2", html_cas2)
+        self.assertIn("2.8", html_cas2)
+
+        html_cas1 = render_to_string("ndc/page_5.html", {**ctx_base, "is_cas2": False})
+        self.assertNotIn("Mat antenne 4G", html_cas1)
+        self.assertIn("Mat antenne", html_cas1)
+
     def test_libreoffice_empty_input_and_isolated_profile(self):
         self.assertEqual(convert_to_pdf([], "/tmp"), [])
         with patch("utils.libreoffice.subprocess.run") as mock_run:

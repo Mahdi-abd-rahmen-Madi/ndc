@@ -12,7 +12,7 @@
     </tr>
     <tr>
         <td>TCAR {{ bras_deport_diam }}x{{ bras_deport_epaisseur }}</td>
-        <td>0.3</td>
+        <td>{{ bras_deport_longueur_m|default:"0.3" }}</td>
         <td>Bras de déport</td>
     </tr>
     <tr>
@@ -20,9 +20,22 @@
         <td>{{ hauteur_mat_m }}</td>
         <td>Mat principal</td>
     </tr>
+    {% if is_cas2 %}
+    <tr>
+        <td>TRON {{ mat_ant_4g_diam }}x{{ mat_ant_4g_epaisseur }}</td>
+        <td>{{ mat_ant_4g_longueur_m }}</td>
+        <td>Mat antenne 4G</td>
+    </tr>
+    <tr>
+        <td>TRON {{ mat_5g_diam }}x{{ mat_5g_epaisseur }}</td>
+        <td>{{ mat_5g_longueur_m }}</td>
+        <td>Mat antenne 5G</td>
+    </tr>
+    {% else %}
     <tr>
         <td>TRON {{ mat_5g_diam }}x{{ mat_5g_epaisseur }}</td>
         <td>1.0</td>
         <td>Mat antenne</td>
     </tr>
+    {% endif %}
 </table>

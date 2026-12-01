@@ -524,6 +524,51 @@ class EnhancedTerrainClassificationTest(TestCase):
         rule_names = [rule['name'] for rule in details.get('applicable_rules', [])]
         self.assertIn('coastline_proximity_1km', rule_names)
 
+    def test_large_lake_fetch_lac_leman(self):
+        """Test EC1 >= 5 km lake-fetch detection on Lac Léman (7 Quai Georges Pianta, Thonon-les-Bains)."""
+        # 7 Quai Georges Pianta, 74200 Thonon-les-Bains (waterfront facing >13 km open water)
+        info = terrain_service._get_large_lake_fetch_info(6.4730, 46.3740, shoreline_distance_km=1.0, min_fetch_km=5.0)
+        self.assertIsNotNone(info)
+        self.assertTrue(info['qualifies'])
+        self.assertGreaterEqual(info['max_fetch_km'], 5.0)
+
+        # 2 km inland from Thonon-les-Bains shore should not qualify
+        far_info = terrain_service._get_large_lake_fetch_info(6.4730, 46.3550, shoreline_distance_km=1.0, min_fetch_km=5.0)
+        self.assertIsNone(far_info)
+
+        # Paris has no qualifying large lake
+        paris_info = terrain_service._get_large_lake_fetch_info(2.3522, 48.8566, shoreline_distance_km=1.0, min_fetch_km=5.0)
+        self.assertIsNone(paris_info)
+
+    @patch.object(terrain_service, '_get_local_land_use_data')
+    def test_large_lake_fetch_rule_classifies_thonon_as_terrain_0(self, mock_land_use):
+        """Test that Thonon-les-Bains waterfront is classified as Terrain 0 via large_lake_fetch."""
+        import geopandas as gpd
+        from shapely.geometry import Polygon
+
+        lon, lat = 6.4730, 46.3740
+        # Simulate urban CLC 112 polygon under the building
+        poly = Polygon([(6.46, 46.36), (6.49, 46.36), (6.49, 46.38), (6.46, 46.38)])
+        mock_land_use.return_value = gpd.GeoDataFrame({'Code_18': ['112'], 'geometry': [poly]}, crs='EPSG:4326')
+
+        details = terrain_service.get_terrain_classification_details(lon, lat)
+        self.assertEqual(details['terrain_type'], '0')
+        rule_names = [rule['name'] for rule in details.get('applicable_rules', [])]
+        self.assertIn('large_lake_fetch', rule_names)
+
+    @patch.object(terrain_service, '_get_local_land_use_data')
+    def test_large_lake_fetch_fallback_outside_clc(self, mock_land_use):
+        """Test that points on the lake edge with no CLC polygon still classify as Terrain 0."""
+        import geopandas as gpd
+
+        mock_land_use.return_value = gpd.GeoDataFrame(columns=['Code_18', 'geometry'], geometry='geometry', crs='EPSG:4326')
+        lon, lat = 6.4730, 46.3746
+        self.assertEqual(terrain_service.get_terrain_type_at_coordinates(lon, lat), '0')
+        details = terrain_service.get_terrain_classification_details(lon, lat)
+        self.assertEqual(details['terrain_type'], '0')
+        rule_names = [rule['name'] for rule in details.get('applicable_rules', [])]
+        self.assertIn('large_lake_fetch', rule_names)
+
     def test_industrial_zone_not_elevated(self):
         """Test that coordinates classified as '121' (Industrial) are not elevated to Terrain IV."""
         from django.core.cache import cache

@@ -5,7 +5,8 @@ from typing import Dict, Iterable, Optional
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Point
+from shapely.geometry import LineString, Point
+from shapely.ops import unary_union
 
 from geodata.terrain_config_service import terrain_config_service
 
@@ -220,4 +221,80 @@ def calculate_spatial_homogeneity(multi_scale_data: Dict[float, dict]) -> float:
         homogeneity_scores.append(1.0 - (entropy / max_entropy))
 
     return float(np.mean(homogeneity_scores)) if homogeneity_scores else 0.5
+
+
+def compute_large_lake_fetch(
+    longitude: float,
+    latitude: float,
+    lakes_gdf: gpd.GeoDataFrame,
+    shoreline_distance_km: float = 1.0,
+    min_fetch_km: float = 5.0,
+    ray_count: int = 36,
+) -> Optional[dict]:
+    """
+    Evaluate EC1 (NF EN 1991-1-4/NA Table 4.1) Category 0 exposure near a large lake:
+    checks whether (longitude, latitude) is within `shoreline_distance_km` of a water body
+    and has at least one direction with >= `min_fetch_km` of uninterrupted open-water fetch.
+
+    All metric distances and ray intersections are computed in EPSG:3035 (ETRS89-LAEA Europe).
+    Returns a metadata dict when within shoreline distance, or None otherwise.
+    """
+    if lakes_gdf is None or len(lakes_gdf) == 0:
+        return None
+
+    try:
+        lakes_wgs84 = lakes_gdf if lakes_gdf.crs is not None else lakes_gdf.set_crs(epsg=4326)
+        lakes_m = lakes_wgs84.to_crs(epsg=3035)
+        pt_m = gpd.GeoSeries([Point(longitude, latitude)], crs='EPSG:4326').to_crs(epsg=3035).iloc[0]
+
+        shoreline_m = float(shoreline_distance_km) * 1000.0
+        min_fetch_m = float(min_fetch_km) * 1000.0
+
+        dists = lakes_m.geometry.distance(pt_m)
+        min_idx = dists.idxmin()
+        min_dist_m = float(dists.loc[min_idx])
+        if min_dist_m > shoreline_m:
+            return None
+
+        raw_name = lakes_m.loc[min_idx, 'Lake_name'] if 'Lake_name' in lakes_m.columns else None
+        hylak_id = lakes_m.loc[min_idx, 'Hylak_id'] if 'Hylak_id' in lakes_m.columns else None
+        if raw_name is not None and str(raw_name).strip() not in ('', 'nan', 'None'):
+            lake_name = str(raw_name).strip()
+        elif hylak_id is not None:
+            lake_name = f"HydroLAKES #{int(hylak_id)}"
+        else:
+            lake_name = "Large lake"
+
+        water_geom = unary_union(lakes_m.geometry.values)
+        ray_len_m = shoreline_m + min_fetch_m + 2000.0
+        num_rays = max(int(ray_count), 8)
+
+        max_fetch_m = 0.0
+        best_azimuth = None
+        for i in range(num_rays):
+            az_deg = i * (360.0 / num_rays)
+            rad = math.radians(az_deg)
+            end_pt = Point(pt_m.x + ray_len_m * math.sin(rad), pt_m.y + ray_len_m * math.cos(rad))
+            ray = LineString([pt_m, end_pt])
+            inter = ray.intersection(water_geom)
+            if inter.is_empty:
+                continue
+            geoms = list(inter.geoms) if hasattr(inter, 'geoms') else [inter]
+            for seg in geoms:
+                if seg.geom_type == 'LineString':
+                    if pt_m.distance(seg) <= shoreline_m and seg.length > max_fetch_m:
+                        max_fetch_m = float(seg.length)
+                        best_azimuth = az_deg
+
+        return {
+            'lake_name': lake_name,
+            'hylak_id': int(hylak_id) if hylak_id is not None else None,
+            'distance_m': round(min_dist_m, 1),
+            'max_fetch_km': round(max_fetch_m / 1000.0, 2),
+            'best_azimuth_deg': best_azimuth,
+            'qualifies': max_fetch_m >= min_fetch_m,
+        }
+    except Exception as e:
+        logger.debug("Error computing large lake fetch: %s", e)
+        return None
 

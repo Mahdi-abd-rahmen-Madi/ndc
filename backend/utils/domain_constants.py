@@ -99,6 +99,119 @@ STRUCTURE_CASE_ALIASES: Dict[str, str] = {
     "cas4": "cas4", "cas 4": "cas4", "cas_4": "cas4", "cas-4": "cas4", "c4": "cas4", "a4": "cas4", "4": "cas4",
 }
 
+STRUCTURE_CASE_LABELS: Dict[str, str] = {
+    "cas1": "Cas 1 – Mât + Plot | Ant. 4G intégrée + 5G sur bras",
+    "cas2": "Cas 2 – Mât + Plot | Ant. 4G/5G – bras séparés",
+    "cas3": "Cas 3 – Mât + Plot | Ant. 4G/5G – mât commun",
+    "cas4": "Cas 4 – Mât + Plot | Antenne multitechno",
+}
+
+# Cas 2 (Mât + Plot | Ant. 4G/5G – bras séparés) canonical structural defaults
+# Source: backend/templates/antenne/cas2_template1.docx
+CAS2_DEFAULT_MAIN_MAST_SECTION = "TRON 139x6.3"
+CAS2_DEFAULT_PLOT_SECTION = "TCAR 200x5"
+CAS2_DEFAULT_BRAS_SECTION = "TCAR 50x5"
+CAS2_DEFAULT_BRAS_LENGTH_M = 0.30
+CAS2_DEFAULT_ANT_4G_MAST_SECTION = "TRON 88x3.2"
+CAS2_DEFAULT_ANT_5G_MAST_SECTION = "TRON 88x3.2"
+CAS2_DEFAULT_ANT_4G_MAST_LENGTH_M = 2.80
+CAS2_DEFAULT_ANT_5G_MAST_LENGTH_M = 1.00
+
+
+def resolve_antenna_case_geometry(
+    structure_data: Optional[Dict[str, Any]] = None,
+    antenna_4g: Optional[Dict[str, Any]] = None,
+    antenna_5g: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Resolve canonical structural sections and member lengths for the primary antenna
+    support structure (`cas1`, `cas2`, ...).
+
+    For `cas2` (Ant. 4G/5G – bras séparés):
+      - Main mast: TRON 139x6.3 (length = hauteur_mat_m)
+      - Plot: TCAR 200x5 (height = plot_height_m)
+      - Offset arms (Bras de déport): TCAR 50x5 (length = 0.30 m, 2 for 4G + 2 for 5G)
+      - Secondary 4G mast (Mat antenne 4G): TRON 88x3.2 (length = antenna_4g.hauteur_mm / 1000, default 2.80 m)
+      - Secondary 5G mast (Mat antenne 5G): TRON 88x3.2 (length = max(1.0, antenna_5g.hauteur_mm / 1000), default 1.00 m)
+    """
+    struct = structure_data if isinstance(structure_data, dict) else {}
+    ant4g = antenna_4g if isinstance(antenna_4g, dict) else {}
+    ant5g = antenna_5g if isinstance(antenna_5g, dict) else {}
+
+    case = normalize_structure_case(struct.get("structure_case"))
+
+    def _safe_pos_float(val: Any) -> Optional[float]:
+        if val is None or isinstance(val, bool) or str(val).strip() == "":
+            return None
+        try:
+            f = float(val)
+            return f if f > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    main_section = (
+        struct.get("mat_principal")
+        or struct.get("mast_section")
+        or CAS2_DEFAULT_MAIN_MAST_SECTION
+    )
+    plot_section = (
+        struct.get("plot_metallique")
+        or struct.get("plot_section")
+        or CAS2_DEFAULT_PLOT_SECTION
+    )
+    bras_section = (
+        struct.get("bras_de_deport")
+        or struct.get("bras_section")
+        or CAS2_DEFAULT_BRAS_SECTION
+    )
+    bras_length_m = _safe_pos_float(struct.get("bras_length_m")) or CAS2_DEFAULT_BRAS_LENGTH_M
+
+    if case == "cas2":
+        mast_4g_section = (
+            struct.get("mast_4g_section")
+            or struct.get("mat_antenne_4g")
+            or CAS2_DEFAULT_ANT_4G_MAST_SECTION
+        )
+        mast_5g_section = (
+            struct.get("mast_5g_section")
+            or struct.get("mat_secondaire")
+            or CAS2_DEFAULT_ANT_5G_MAST_SECTION
+        )
+        a4g_h_mm = _safe_pos_float(ant4g.get("hauteur_mm") or ant4g.get("height_mm"))
+        mast_4g_length_m = (
+            _safe_pos_float(struct.get("mast_4g_length_m"))
+            or _safe_pos_float(ant4g.get("hauteur_mat_antenne_m"))
+            or (round(a4g_h_mm / 1000.0, 2) if a4g_h_mm else CAS2_DEFAULT_ANT_4G_MAST_LENGTH_M)
+        )
+        a5g_h_mm = _safe_pos_float(ant5g.get("hauteur_mm") or ant5g.get("height_mm"))
+        mast_5g_length_m = (
+            _safe_pos_float(struct.get("mast_5g_length_m"))
+            or _safe_pos_float(ant5g.get("hauteur_mat_antenne_m"))
+            or (round(max(CAS2_DEFAULT_ANT_5G_MAST_LENGTH_M, a5g_h_mm / 1000.0), 2) if a5g_h_mm else CAS2_DEFAULT_ANT_5G_MAST_LENGTH_M)
+        )
+    else:
+        mast_4g_section = None
+        mast_4g_length_m = None
+        mast_5g_section = (
+            struct.get("mat_secondaire")
+            or struct.get("mast_5g_section")
+            or "TRON 76x5"
+        )
+        mast_5g_length_m = _safe_pos_float(struct.get("mast_5g_length_m")) or 1.0
+
+    return {
+        "structure_case": case,
+        "structure_case_label": STRUCTURE_CASE_LABELS.get(case, f"Cas {case.replace('cas', '')}"),
+        "main_mast_section": main_section,
+        "plot_section": plot_section,
+        "bras_section": bras_section,
+        "bras_length_m": bras_length_m,
+        "mast_4g_section": mast_4g_section,
+        "mast_4g_length_m": mast_4g_length_m,
+        "mast_5g_section": mast_5g_section,
+        "mast_5g_length_m": mast_5g_length_m,
+    }
+
 
 def normalize_structure_case(
     raw: Any = None,

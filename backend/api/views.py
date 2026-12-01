@@ -34,6 +34,8 @@ from utils.validators import validate_calculation_mast_heights
 from utils.domain_constants import (
     OPERATORS_WITHOUT_TD,
     normalize_operator,
+    normalize_structure_case,
+    resolve_antenna_case_geometry,
     resolve_lovage_comounts,
     resolve_sans_plot,
     resolve_support_echelle_label,
@@ -414,6 +416,33 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
 
         if input_data.get("sans_plot") is None:
             input_data["sans_plot"] = False
+
+        # Normalize primary antenna structure geometry (Cas 1 vs Cas 2)
+        if isinstance(input_data.get("structure"), dict) and (
+            input_data.get("antenna_4g") or input_data.get("antenna_5g") or calc_type.startswith("antenna")
+        ):
+            struct_blk = input_data["structure"]
+            struct_case = normalize_structure_case(struct_blk.get("structure_case"))
+            struct_blk["structure_case"] = struct_case
+            if struct_case == "cas2":
+                geom = resolve_antenna_case_geometry(
+                    struct_blk,
+                    input_data.get("antenna_4g"),
+                    input_data.get("antenna_5g"),
+                )
+                struct_blk.setdefault("mat_principal", geom["main_mast_section"])
+                struct_blk.setdefault("mast_section", geom["main_mast_section"])
+                struct_blk.setdefault("plot_metallique", geom["plot_section"])
+                struct_blk.setdefault("plot_section", geom["plot_section"])
+                struct_blk.setdefault("bras_de_deport", geom["bras_section"])
+                struct_blk.setdefault("bras_section", geom["bras_section"])
+                struct_blk.setdefault("bras_length_m", geom["bras_length_m"])
+                struct_blk["mast_4g_section"] = geom["mast_4g_section"]
+                struct_blk["mat_antenne_4g"] = geom["mast_4g_section"]
+                struct_blk["mast_4g_length_m"] = geom["mast_4g_length_m"]
+                struct_blk["mast_5g_section"] = geom["mast_5g_section"]
+                struct_blk["mat_secondaire"] = geom["mast_5g_section"]
+                struct_blk["mast_5g_length_m"] = geom["mast_5g_length_m"]
 
         ndc_hash = compute_ndc_hash(calc_type, input_data)
         stage_hashes = compute_stage_hashes(input_data, calc_type)

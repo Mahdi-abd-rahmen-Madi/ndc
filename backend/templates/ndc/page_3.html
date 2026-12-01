@@ -7,11 +7,22 @@
 </style>
 <div class="page-3-content">
 <h2>VERIFICATION DE LA STRUCTURE DES SECTEURS</h2>
+{% if is_cas2 %}
+<p style="font-weight: bold; color: #2F5597;">{{ structure_case_label }}</p>
+<h3>DESCRIPTION</h3>
+<p>Ce document concerne l’étude d’un mât dans le cadre d’une analyse de faisabilité. Le projet consiste à vérifier la possibilité d’ajouter un mât tubulaire en acier de diamètre {{ mat_4g_diam }} mm, d’épaisseur {{ mat_4g_epaisseur }} mm et de longueur {{ mat_4g_longueur }} mm, destiné à supporter une antenne 4G ainsi qu’une antenne 5G sur bras séparés. Ce mât sera fixé sur un nouveau plot métallique (TCAR {{ plot_diam }}x{{ plot_epaisseur }}) d’une hauteur de {{ plot_height_m }} m par une platine et contre platine de dimensions 350 x 350 x 10 mm et 4 boulons M14.</p>
+<p>L’antenne 4G est montée sur un mât tubulaire dédié en tube Ø {{ mat_ant_4g_diam }} mm, d’épaisseur {{ mat_ant_4g_epaisseur }} mm et de longueur {{ mat_ant_4g_longueur }} mm porté par deux bras de déport TCAR {{ bras_deport_diam }}x{{ bras_deport_epaisseur }} de longueur {{ bras_deport_longueur }} mm.</p>
+<p>L’antenne 5G est montée sur un mât tubulaire dédié en tube Ø {{ mat_5g_diam }} mm, d’épaisseur {{ mat_5g_epaisseur }} mm et de longueur {{ mat_5g_longueur }} mm porté par deux bras de déport TCAR {{ bras_deport_diam }}x{{ bras_deport_epaisseur }} de longueur {{ bras_deport_longueur }} mm.</p>
+{% if has_echelle %}
+<p>Pour accès aux antennes, une échelle type Söll est prévue et points d’ancrage jusqu’à la HSA, selon la norme NF EN 795.</p>
+{% endif %}
+{% else %}
 <h3>DESCRIPTION</h3>
 <p>Vérification d’un nouveau mât en tube Ø {{ mat_4g_diam }} mm, d’épaisseur {{ mat_4g_epaisseur }} mm et de longueur {{ mat_4g_longueur }} mm fixé sur un nouveau plot métallique par une platine et contre platine de dimensions 350 x 350 x 10 mm et 4 boulons M14.</p>
 <p>Vérification des mâts d’antennes 5G en tube Ø {{ mat_5g_diam }} mm, d’épaisseur {{ mat_5g_epaisseur }} mm, de longueur {{ mat_5g_longueur }} mm porté par deux déport {{ bras_deport_diam }} mm, d’épaisseur {{ bras_deport_epaisseur }} mm et de longueur {{ bras_deport_longueur }} mm.</p>
 <p>Pour accès aux antennes, une échelle type Söll est prévue et points d’ancrage jusqu’à la HSA, selon la norme NF EN 795.</p>
 <p>Ce mât sera fixé sur un plot métallique d'une hauteur de {{ plot_height_m }} m.</p>
+{% endif %}
 
 <p style="text-decoration: underline;">Equipements considérés :</p>
 <table>

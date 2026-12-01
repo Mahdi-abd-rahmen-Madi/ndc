@@ -22,6 +22,7 @@ from geodata.models import AntennaEquipment
 from geodata.terrain_config_service import terrain_config_service
 from .repository import (
     fetch_local_land_use_gdf,
+    fetch_nearby_large_lakes_gdf,
     is_point_near_coastline_gdf,
     is_point_near_coastline_sql,
     load_geojson_with_sindex,
@@ -35,6 +36,7 @@ from .spatial_metrics import (
     calculate_distance_to_codes,
     calculate_spatial_homogeneity,
     calculate_terrain_clarity,
+    compute_large_lake_fetch,
     compute_spatial_extent_from_gdf,
     optimized_spatial_query,
 )
@@ -55,6 +57,7 @@ class TerrainClassificationService(TerrainRuleEngineMixin):
         self.wind_coeff_file = os.path.join(settings.BASE_DIR, 'data', 'ec1_windCoeff.geojson')
         self.coastline_data = None
         self.coastline_file = os.path.join(settings.BASE_DIR, 'data', 'france_coastline.geojson')
+        self.large_lakes_file = os.path.join(settings.BASE_DIR, 'data', 'europe_large_lakes.fgb')
         self.cache_timeout = 3600
         self._thread_local = threading.local()
         self._data_lock = threading.Lock()
@@ -122,6 +125,51 @@ class TerrainClassificationService(TerrainRuleEngineMixin):
             logger.error("Error checking proximity to physical coastline: %s", e)
             return False
 
+    def _get_large_lake_fetch_info(
+        self,
+        longitude: float,
+        latitude: float,
+        shoreline_distance_km: float = 1.0,
+        min_fetch_km: float = 5.0,
+        ray_count: int = 36,
+    ) -> Optional[dict]:
+        """Compute (and memoize per request) EC1 >= 5 km open-water lake fetch metadata."""
+        if not hasattr(self._thread_local, 'memo'):
+            self._thread_local.memo = {}
+        memo_key = (
+            'large_lake_fetch',
+            round(float(longitude), 6),
+            round(float(latitude), 6),
+            float(shoreline_distance_km),
+            float(min_fetch_km),
+            int(ray_count),
+        )
+        if memo_key in self._thread_local.memo:
+            return self._thread_local.memo[memo_key]
+
+        try:
+            search_radius_km = float(shoreline_distance_km) + float(min_fetch_km) + 3.0
+            lakes_gdf = fetch_nearby_large_lakes_gdf(
+                longitude,
+                latitude,
+                search_radius_km=search_radius_km,
+                fgb_path=self.large_lakes_file,
+            )
+            result = compute_large_lake_fetch(
+                longitude,
+                latitude,
+                lakes_gdf,
+                shoreline_distance_km=shoreline_distance_km,
+                min_fetch_km=min_fetch_km,
+                ray_count=ray_count,
+            )
+        except Exception as e:
+            logger.error("Error checking large lake fetch at (%s, %s): %s", longitude, latitude, e)
+            result = None
+
+        self._thread_local.memo[memo_key] = result
+        return result
+
     # ------------------------------------------------------------------
     # Public Classification API
     # ------------------------------------------------------------------
@@ -175,6 +223,20 @@ class TerrainClassificationService(TerrainRuleEngineMixin):
             if self._is_near_physical_coastline(longitude, latitude, threshold_km=1.0):
                 self._performance_metrics['classification_time'].append(time.time() - start_time)
                 return '0'
+
+            lake_rule = terrain_config_service.get_classification_rules().get('large_lake_fetch', {})
+            if lake_rule.get('enabled', True):
+                lake_cond = lake_rule.get('conditions', {})
+                lake_info = self._get_large_lake_fetch_info(
+                    longitude,
+                    latitude,
+                    shoreline_distance_km=lake_cond.get('shoreline_distance_km', 1.0),
+                    min_fetch_km=lake_cond.get('min_fetch_km', 5.0),
+                    ray_count=lake_cond.get('ray_count', 36),
+                )
+                if lake_info and lake_info.get('qualifies'):
+                    self._performance_metrics['classification_time'].append(time.time() - start_time)
+                    return '0'
 
             logger.warning("No land use data found at coordinates (%s, %s)", longitude, latitude)
             self._performance_metrics['classification_time'].append(time.time() - start_time)
@@ -303,6 +365,39 @@ class TerrainClassificationService(TerrainRuleEngineMixin):
                         'coastline_proximity_1km': "Coastline proximity: Within 1.0km of the physical coastline",
                     },
                 }
+
+            lake_rule = terrain_config_service.get_classification_rules().get('large_lake_fetch', {})
+            if lake_rule.get('enabled', True):
+                lake_cond = lake_rule.get('conditions', {})
+                min_fetch_km = lake_cond.get('min_fetch_km', 5.0)
+                lake_info = self._get_large_lake_fetch_info(
+                    longitude,
+                    latitude,
+                    shoreline_distance_km=lake_cond.get('shoreline_distance_km', 1.0),
+                    min_fetch_km=min_fetch_km,
+                    ray_count=lake_cond.get('ray_count', 36),
+                )
+                if lake_info and lake_info.get('qualifies'):
+                    return {
+                        'base_terrain_type': '0',
+                        'terrain_type': '0',
+                        'confidence_score': 0.95,
+                        'detected_clc_codes': [],
+                        'primary_clc_code': None,
+                        'applicable_rules': [{
+                            'name': 'large_lake_fetch',
+                            'priority': lake_rule.get('priority', 1.6),
+                            'description': lake_rule.get('description', ''),
+                            'score': 100.0,
+                        }],
+                        'rule_explanations': {
+                            'large_lake_fetch': (
+                                f"Large lake exposure (EC1 Cat. 0): {lake_info['distance_m']:.0f}m from "
+                                f"{lake_info['lake_name']} with >= {lake_info['max_fetch_km']:.1f}km open-water fetch "
+                                f"(threshold {min_fetch_km:.1f}km)"
+                            ),
+                        },
+                    }
 
             return {
                 'base_terrain_type': None,

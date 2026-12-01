@@ -41,8 +41,8 @@ const CASES_DATA: CaseStructure[] = [
     image: '/cas2.png',
     title: 'Mât + Plot',
     subtitle: 'Ant. 4G/5G – bras séparés',
-    status: 'development',
-    statusLabel: 'En développement',
+    status: 'available',
+    statusLabel: 'En exploitation',
   },
   {
     id: 'cas3',
@@ -140,7 +140,7 @@ export default function MontageSelectionModal({
           <div className="mt-3 p-2.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-2.5 text-xs text-amber-800 shrink-0">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
             <p>
-              La configuration sélectionnée n'est pas encore disponible. Veuillez sélectionner <strong className="underline">Site Neuf</strong> pour activer le Cas 1.
+              La configuration sélectionnée n'est pas encore disponible. Veuillez sélectionner <strong className="underline">Site Neuf</strong> pour activer les Cas 1 et Cas 2.
             </p>
           </div>
         )}
@@ -148,19 +148,19 @@ export default function MontageSelectionModal({
         {/* 4 Cases Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 my-3 flex-1 overflow-y-auto pr-0.5">
           {CASES_DATA.map((item) => {
-            const isCas1Available = item.id === 'cas1' && selectedSiteType === 'nouveau';
+            const isCaseAvailable = item.status === 'available' && selectedSiteType === 'nouveau';
 
             return (
               <div
                 key={item.id}
                 onClick={() => {
-                  if (isCas1Available) {
-                    onCasSelect('cas1');
+                  if (isCaseAvailable) {
+                    onCasSelect(item.id);
                     onClose();
                   }
                 }}
                 className={`relative flex flex-col rounded-2xl transition-all duration-200 overflow-hidden text-left ${
-                  isCas1Available
+                  isCaseAvailable
                     ? 'border-2 border-violet-500 bg-white shadow-md hover:shadow-xl hover:border-violet-600 cursor-pointer ring-2 ring-violet-500/10 group'
                     : 'border border-slate-200/90 bg-white/70 cursor-default opacity-85'
                 }`}
@@ -168,7 +168,7 @@ export default function MontageSelectionModal({
                 {/* Visual Image Container */}
                 <div
                   className={`relative w-full h-56 sm:h-64 flex items-center justify-center p-3 overflow-hidden ${
-                    isCas1Available
+                    isCaseAvailable
                       ? 'bg-gradient-to-b from-slate-50/80 via-white to-slate-50/50'
                       : 'bg-slate-50/60'
                   }`}
@@ -177,7 +177,7 @@ export default function MontageSelectionModal({
                     src={item.image}
                     alt={item.name}
                     className={`h-full w-auto max-h-[235px] object-contain transition-transform duration-300 drop-shadow-sm ${
-                      isCas1Available
+                      isCaseAvailable
                         ? 'group-hover:scale-105'
                         : 'grayscale-[20%] opacity-90'
                     }`}
@@ -186,7 +186,7 @@ export default function MontageSelectionModal({
                   {/* Top-left Code Badge */}
                   <div
                     className={`absolute top-2.5 left-2.5 text-xs font-black px-2 py-0.5 rounded-md shadow-2xs ${
-                      isCas1Available
+                      isCaseAvailable
                         ? 'bg-violet-600 text-white'
                         : 'bg-slate-500 text-white'
                     }`}
@@ -209,14 +209,14 @@ export default function MontageSelectionModal({
                       <ZoomIn className="w-3.5 h-3.5" />
                     </button>
 
-                    {isCas1Available ? (
+                    {isCaseAvailable ? (
                       <span className="bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
                         <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
                         En exploitation
                       </span>
                     ) : (
                       <span className="bg-slate-200/90 text-slate-500 text-[10px] font-medium px-2 py-0.5 rounded-full">
-                        {item.id === 'cas1' ? 'Site Neuf requis' : 'Indisponible'}
+                        {item.status === 'available' ? 'Site Neuf requis' : 'Indisponible'}
                       </span>
                     )}
                   </div>
@@ -228,7 +228,7 @@ export default function MontageSelectionModal({
                     <div className="flex items-center justify-between">
                       <h4
                         className={`text-base font-bold ${
-                          isCas1Available ? 'text-slate-900' : 'text-slate-700'
+                          isCaseAvailable ? 'text-slate-900' : 'text-slate-700'
                         }`}
                       >
                         {item.name}
@@ -240,7 +240,7 @@ export default function MontageSelectionModal({
 
                     <p
                       className={`text-xs font-semibold leading-snug mt-1 ${
-                        isCas1Available ? 'text-violet-950' : 'text-slate-600'
+                        isCaseAvailable ? 'text-violet-950' : 'text-slate-600'
                       }`}
                     >
                       {item.subtitle}
@@ -248,7 +248,7 @@ export default function MontageSelectionModal({
                   </div>
 
                   {/* Action Footer */}
-                  {isCas1Available && (
+                  {isCaseAvailable && (
                     <div className="pt-2.5 border-t border-slate-100 mt-1">
                       <div className="w-full py-1.5 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors group-hover:bg-violet-700">
                         <span>Sélectionner ce cas</span>
@@ -306,17 +306,17 @@ export default function MontageSelectionModal({
 
               {/* Actions Footer */}
               <div className="p-4 bg-white border-t border-slate-100 flex justify-end">
-                {zoomedCase.id === 'cas1' && selectedSiteType === 'nouveau' ? (
+                {zoomedCase.status === 'available' && selectedSiteType === 'nouveau' ? (
                   <button
                     type="button"
                     onClick={() => {
-                      onCasSelect('cas1');
+                      onCasSelect(zoomedCase.id);
                       setZoomedCase(null);
                       onClose();
                     }}
                     className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-bold transition shadow-sm cursor-pointer"
                   >
-                    Choisir ce Cas (Cas 1)
+                    Choisir ce Cas ({zoomedCase.name})
                   </button>
                 ) : (
                   <button

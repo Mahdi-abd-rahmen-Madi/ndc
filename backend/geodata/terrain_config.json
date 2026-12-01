@@ -118,6 +118,16 @@
         "distance_threshold_km": 1.0
       }
     },
+    "large_lake_fetch": {
+      "enabled": true,
+      "priority": 1.6,
+      "description": "Large lakes and inland water bodies with >= 5 km open-water wind fetch (NF EN 1991-1-4/NA Category 0)",
+      "conditions": {
+        "shoreline_distance_km": 1.0,
+        "min_fetch_km": 5.0,
+        "ray_count": 36
+      }
+    },
     "forest_gaps_in_urban": {
       "enabled": true,
       "priority": 1.8,

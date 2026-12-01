@@ -228,3 +228,81 @@ def is_point_near_coastline_gdf(
             continue
     return False
 
+
+def fetch_nearby_large_lakes_gdf(
+    longitude: float,
+    latitude: float,
+    search_radius_km: float = 9.0,
+    fgb_path: Optional[str] = None,
+) -> gpd.GeoDataFrame:
+    """
+    Fetch nearby European large lake polygons within `search_radius_km` of (longitude, latitude).
+    Tries PostGIS `europe_large_lakes` first, then falls back to FlatGeobuf R-tree bbox query
+    on `fgb_path` (low RAM, ~2ms per lookup).
+    """
+    lat_rad = math.radians(latitude)
+    km_per_deg_lat = 111.0
+    km_per_deg_lon = max(111.0 * math.cos(lat_rad), 1e-6)
+    dlat = search_radius_km / km_per_deg_lat
+    dlon = search_radius_km / km_per_deg_lon
+    minx = float(longitude - dlon)
+    miny = float(latitude - dlat)
+    maxx = float(longitude + dlon)
+    maxy = float(latitude + dlat)
+
+    if not _is_sqlite_backend():
+        try:
+            from shapely import wkb
+
+            sql = (
+                "SELECT hylak_id, lake_name, country, lake_area, shore_len, "
+                "ST_AsBinary(geometry) AS _geom_wkb "
+                "FROM europe_large_lakes "
+                "WHERE geometry && ST_MakeEnvelope(%s, %s, %s, %s, 4326)"
+            )
+            with connection.cursor() as cursor:
+                cursor.execute(sql, [minx, miny, maxx, maxy])
+                rows = cursor.fetchall()
+
+            if not rows:
+                return gpd.GeoDataFrame(
+                    columns=['Hylak_id', 'Lake_name', 'Country', 'Lake_area', 'Shore_len', 'geometry'],
+                    geometry='geometry',
+                    crs='EPSG:4326',
+                )
+            records = []
+            geometries = []
+            for hylak_id, lake_name, country, lake_area, shore_len, raw_wkb in rows:
+                geometries.append(wkb.loads(bytes(raw_wkb)) if raw_wkb is not None else None)
+                records.append({
+                    'Hylak_id': hylak_id,
+                    'Lake_name': lake_name,
+                    'Country': country,
+                    'Lake_area': lake_area,
+                    'Shore_len': shore_len,
+                })
+            return gpd.GeoDataFrame(records, geometry=geometries, crs='EPSG:4326')
+        except Exception as e:
+            logger.debug("PostGIS europe_large_lakes unavailable, falling back to FlatGeobuf: %s", e)
+
+    if fgb_path:
+        try:
+            import os
+            import pyogrio
+
+            if os.path.isfile(fgb_path):
+                gdf = pyogrio.read_dataframe(fgb_path, bbox=(minx, miny, maxx, maxy))
+                if gdf.crs is None:
+                    gdf = gdf.set_crs(epsg=4326)
+                elif gdf.crs.to_epsg() != 4326:
+                    gdf = gdf.to_crs(epsg=4326)
+                return gdf
+        except Exception as e:
+            logger.debug("FlatGeobuf large lakes lookup failed: %s", e)
+
+    return gpd.GeoDataFrame(
+        columns=['Hylak_id', 'Lake_name', 'Country', 'Lake_area', 'Shore_len', 'geometry'],
+        geometry='geometry',
+        crs='EPSG:4326',
+    )
+
