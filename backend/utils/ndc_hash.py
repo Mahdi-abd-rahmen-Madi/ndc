@@ -3,6 +3,7 @@ import hashlib
 from typing import Dict, Any
 
 from utils.domain_constants import (
+    OPERATORS_WITHOUT_TD,
     normalize_operator,
     normalize_structure_case,
     resolve_lovage_comounts,
@@ -11,7 +12,7 @@ from utils.domain_constants import (
 )
 
 STAGE_HASH_VERSION = "v1"
-SUPPORTED_STAGES = ("antenna", "rrh", "rru", "fh", "lovage")
+SUPPORTED_STAGES = ("antenna", "rrh", "rru", "fh", "lovage", "td")
 
 VOLATILE_KEYS = {
     "id", "job_id", "client_id", "client", "project_name", "site_name", "site",
@@ -49,11 +50,17 @@ def detect_calculation_type(input_data: Dict[str, Any]) -> str:
     rru_eq = input_data.get("rru_equipment")
     fh_eq = input_data.get("fh_equipment")
     lovage_eq = input_data.get("boitier_lovage") or input_data.get("lovage_equipment")
+    td_eq = input_data.get("td_equipment")
+    op = normalize_operator(input_data.get("operateur") or input_data.get("operator"), fallback_site=input_data.get("site"))
 
     rrh_active = (isinstance(rrh_eq, dict) and bool(rrh_eq.get("enabled"))) or input_data.get("is_rrh") is True
     rru_active = (isinstance(rru_eq, dict) and bool(rru_eq.get("enabled"))) or input_data.get("is_rru") is True
     fh_active = (isinstance(fh_eq, dict) and bool(fh_eq.get("enabled"))) or input_data.get("is_fh") is True
     lovage_active = (isinstance(lovage_eq, dict) and bool(lovage_eq.get("enabled"))) or input_data.get("is_lovage") is True
+    td_active = (
+        op not in OPERATORS_WITHOUT_TD
+        and ((isinstance(td_eq, dict) and bool(td_eq.get("enabled"))) or input_data.get("is_td") is True)
+    )
 
     active_segments = []
     if rrh_active:
@@ -67,6 +74,9 @@ def detect_calculation_type(input_data: Dict[str, Any]) -> str:
     if lovage_active:
         active_segments.append("lovage_sans_plot" if resolve_sans_plot(input_data, kind="lovage") else "lovage")
 
+    if td_active:
+        active_segments.append("td_sans_plot" if resolve_sans_plot(input_data, kind="td") else "td")
+
     if active_segments:
         joined = "_and_".join(active_segments)
         return f"antenna_with_{joined}" if has_antenna else joined
@@ -74,6 +84,8 @@ def detect_calculation_type(input_data: Dict[str, Any]) -> str:
     type_str = f"{input_data.get('type_support', '')} {input_data.get('type', '')}".lower()
     if "lovage" in type_str:
         return "lovage_sans_plot" if resolve_sans_plot(input_data, kind="lovage") else "lovage"
+    if "td" in type_str.split() and op not in OPERATORS_WITHOUT_TD:
+        return "td_sans_plot" if resolve_sans_plot(input_data, kind="td") else "td"
     if "fh" in type_str or "faisceau" in type_str:
         return "fh_sans_plot" if resolve_sans_plot(input_data, kind="fh") else "fh"
     if "rru" in type_str:
@@ -183,7 +195,7 @@ def compute_ndc_hash(calc_type: str, input_data: Dict[str, Any]) -> str:
                     eq_h_val = float(eq_copy.get("hauteur_mat_m")) if eq_copy.get("hauteur_mat_m") is not None else default_h
                 except (ValueError, TypeError):
                     eq_h_val = default_h
-                eq_copy["echelle"] = resolve_support_echelle_label(eq_h_val, default_h)
+                eq_copy["echelle"] = resolve_support_echelle_label(eq_h_val, default_h, kind=kind)
             canonical[eq_key] = _normalize(eq_copy)
             sub_struct_key = f"structure_{kind}"
             if sub_struct_key in data and isinstance(data[sub_struct_key], dict):
@@ -208,7 +220,7 @@ def compute_ndc_hash(calc_type: str, input_data: Dict[str, Any]) -> str:
         is_lv_sp = resolve_sans_plot(data, calc_type=normalized_type, kind="lovage")
         lv_copy["sans_plot"] = is_lv_sp
         lv_copy["with_plot"] = not is_lv_sp
-        lv_copy["echelle"] = resolve_support_echelle_label(lv_copy["hauteur_mat_m"], 1.50)
+        lv_copy["echelle"] = resolve_support_echelle_label(lv_copy["hauteur_mat_m"], 1.50, kind="lovage")
         lv_copy.setdefault("cf_front", 1.47)
         lv_copy.setdefault("cf_lat", 1.19)
         for k in ("has_gps", "has_mdea", "gps", "mdea"):
@@ -241,6 +253,30 @@ def compute_ndc_hash(calc_type: str, input_data: Dict[str, Any]) -> str:
         if "structure_lovage" in data and isinstance(data["structure_lovage"], dict):
             canonical["structure_lovage"] = _normalize(data["structure_lovage"])
 
+    op_for_td = normalize_operator(data.get("operateur") or data.get("operator"), fallback_site=data.get("site"))
+    td_blk = data.get("td_equipment")
+    if op_for_td not in OPERATORS_WITHOUT_TD and isinstance(td_blk, dict) and td_blk.get("enabled"):
+        td_copy = dict(td_blk)
+        active_equipments.append("td")
+        raw_h = td_copy.get("hauteur_mat_m")
+        if raw_h is None:
+            raw_h = (data.get("structure_td") or {}).get("hauteur_mat_m")
+        if raw_h is None and not has_antenna:
+            raw_h = structure.get("hauteur_mat_m")
+        try:
+            td_copy["hauteur_mat_m"] = round(float(raw_h), 3) if raw_h is not None else 2.0
+        except (ValueError, TypeError):
+            td_copy["hauteur_mat_m"] = 2.0
+        is_td_sp = resolve_sans_plot(data, calc_type=normalized_type, kind="td")
+        td_copy["sans_plot"] = is_td_sp
+        td_copy["with_plot"] = not is_td_sp
+        td_copy["echelle"] = resolve_support_echelle_label(td_copy["hauteur_mat_m"], 2.0, kind="td")
+        td_copy.setdefault("cf_front", 1.0)
+        td_copy.setdefault("cf_lat", 1.0)
+        canonical["td_equipment"] = _normalize(td_copy)
+        if "structure_td" in data and isinstance(data["structure_td"], dict):
+            canonical["structure_td"] = _normalize(data["structure_td"])
+
     if len(active_equipments) == 1:
         single_kind = active_equipments[0]
         if resolve_sans_plot(data, calc_type=normalized_type, kind=single_kind):
@@ -249,7 +285,8 @@ def compute_ndc_hash(calc_type: str, input_data: Dict[str, Any]) -> str:
         is_rru = normalized_type in ("rru", "rru_sans_plot", "antenna_with_rru", "antenna_with_rru_sans_plot") or data.get("is_rru") is True
         is_fh = normalized_type in ("fh", "fh_sans_plot", "antenna_with_fh", "antenna_with_fh_sans_plot") or data.get("is_fh") is True
         is_lovage = normalized_type in ("lovage", "lovage_sans_plot", "antenna_with_lovage", "antenna_with_lovage_sans_plot") or data.get("is_lovage") is True
-        target_kind = "lovage" if is_lovage else ("fh" if is_fh else ("rru" if is_rru else normalized_type))
+        is_td = normalized_type in ("td", "td_sans_plot", "antenna_with_td", "antenna_with_td_sans_plot") or data.get("is_td") is True
+        target_kind = "td" if is_td else ("lovage" if is_lovage else ("fh" if is_fh else ("rru" if is_rru else normalized_type)))
         if resolve_sans_plot(data, calc_type=normalized_type, kind=target_kind):
             canonical["sans_plot"] = True
 
@@ -302,6 +339,7 @@ def compute_stage_hashes(input_data: Dict[str, Any], calc_type: str = None) -> D
     rru_eq = data.get("rru_equipment")
     fh_eq = data.get("fh_equipment")
     lovage_eq = data.get("boitier_lovage") or data.get("lovage_equipment")
+    td_eq = data.get("td_equipment")
 
     rrh_active = (
         (isinstance(rrh_eq, dict) and bool(rrh_eq.get("enabled")))
@@ -322,6 +360,14 @@ def compute_stage_hashes(input_data: Dict[str, Any], calc_type: str = None) -> D
         (isinstance(lovage_eq, dict) and bool(lovage_eq.get("enabled")))
         or data.get("is_lovage") is True
         or "lovage" in normalized_type.split("_")
+    )
+    td_active = (
+        op not in OPERATORS_WITHOUT_TD
+        and (
+            (isinstance(td_eq, dict) and bool(td_eq.get("enabled")))
+            or data.get("is_td") is True
+            or "td" in normalized_type.split("_")
+        )
     )
     antenna_active = has_antenna or normalized_type == "antenna" or normalized_type.startswith("antenna_with_")
 
@@ -379,7 +425,7 @@ def compute_stage_hashes(input_data: Dict[str, Any], calc_type: str = None) -> D
         is_sp = resolve_sans_plot(data, calc_type=normalized_type, kind=stage)
         eq_copy["sans_plot"] = is_sp
         eq_copy["with_plot"] = not is_sp
-        eq_copy["echelle"] = resolve_support_echelle_label(h_val, default_h)
+        eq_copy["echelle"] = resolve_support_echelle_label(h_val, default_h, kind=stage)
 
         st_payload: Dict[str, Any] = {
             "environment": _build_normalized_env(data, include_plot_height=False),
@@ -408,7 +454,7 @@ def compute_stage_hashes(input_data: Dict[str, Any], calc_type: str = None) -> D
         is_lv_sp = resolve_sans_plot(data, calc_type=normalized_type, kind="lovage")
         lv_copy["sans_plot"] = is_lv_sp
         lv_copy["with_plot"] = not is_lv_sp
-        lv_copy["echelle"] = resolve_support_echelle_label(lv_copy["hauteur_mat_m"], 1.50)
+        lv_copy["echelle"] = resolve_support_echelle_label(lv_copy["hauteur_mat_m"], 1.50, kind="lovage")
         lv_copy.setdefault("cf_front", 1.47)
         lv_copy.setdefault("cf_lat", 1.19)
         for k in ("has_gps", "has_mdea", "gps", "mdea"):
@@ -444,6 +490,34 @@ def compute_stage_hashes(input_data: Dict[str, Any], calc_type: str = None) -> D
         if isinstance(sub_struct, dict) and sub_struct:
             lv_payload["structure_lovage"] = _normalize(sub_struct)
         stage_hashes["lovage"] = _hash_stage("lovage", lv_payload)
+
+    if td_active:
+        td_copy = dict(td_eq) if isinstance(td_eq, dict) else {}
+        sub_struct = data.get("structure_td") or {}
+        raw_h = td_copy.get("hauteur_mat_m")
+        if raw_h is None and isinstance(sub_struct, dict):
+            raw_h = sub_struct.get("hauteur_mat_m")
+        if raw_h is None and not has_antenna and isinstance(structure, dict):
+            raw_h = structure.get("hauteur_mat_m")
+        try:
+            td_copy["hauteur_mat_m"] = round(float(raw_h), 3) if raw_h is not None else 2.0
+        except (ValueError, TypeError):
+            td_copy["hauteur_mat_m"] = 2.0
+        is_td_sp = resolve_sans_plot(data, calc_type=normalized_type, kind="td")
+        td_copy["sans_plot"] = is_td_sp
+        td_copy["with_plot"] = not is_td_sp
+        td_copy["echelle"] = resolve_support_echelle_label(td_copy["hauteur_mat_m"], 2.0, kind="td")
+        td_copy.setdefault("cf_front", 1.0)
+        td_copy.setdefault("cf_lat", 1.0)
+        td_payload: Dict[str, Any] = {
+            "environment": _build_normalized_env(data, include_plot_height=False),
+            "td_equipment": _normalize(td_copy),
+        }
+        if isinstance(sub_struct, dict) and sub_struct:
+            td_payload["structure_td"] = _normalize(sub_struct)
+        if op:
+            td_payload["operateur"] = op
+        stage_hashes["td"] = _hash_stage("td", td_payload)
 
     return stage_hashes
 

@@ -32,7 +32,7 @@ export function TDEquipmentToggle({
   setTdReference,
   foundationType = 'dallettes',
   setFoundationType,
-  hauteurMatM = 1.70,
+  hauteurMatM = 2.0,
   setHauteurMatM,
   tdOptions = [],
   operator = 'free'
@@ -119,7 +119,7 @@ export function TDEquipmentToggle({
         <MastHeightInput
           value={hauteurMatM}
           onChange={setHauteurMatM}
-          defaultValue={1.70}
+          defaultValue={2.0}
         />
       )}
     </EquipmentToggleCard>

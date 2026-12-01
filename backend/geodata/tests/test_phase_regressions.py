@@ -569,15 +569,16 @@ class GeodataModularAndPerfUnitTests(SimpleTestCase):
         self.assertTrue(resolve_sans_plot({"rru_equipment": {"enabled": True, "ancrage": "dallettes"}}, kind="rru"))
         self.assertFalse(resolve_sans_plot({"rru_equipment": {"enabled": True, "ancrage": "metallique"}}, kind="rru"))
 
-        # Automatic height-only echelle rule across ALL auxiliary supports (FH, RRH, RRU, Lovage, TD, TGBT):
-        # < 2.0 m => False, >= 2.0 m => True regardless of ancrage / sans_plot or manual echelle value
+        # Automatic >= 2.0 m echelle rule applies ONLY to FH.
+        # All other auxiliary supports from aérien (RRH, RRU) and zone technique (Lovage, TD, TGBT)
+        # ALWAYS resolve to False ("Pas d'échelle") regardless of mast height, ancrage, or legacy echelle value.
         from utils.domain_constants import resolve_support_has_echelle
-        self.assertTrue(
+        self.assertFalse(
             ndc_generator.extract_lovage_ndc_context(
-                {}, input_data={"boitier_lovage": {"enabled": True, "ancrage": "metallique", "hauteur_mat_m": 2.0, "echelle": "Pas d'échelle"}}
+                {}, input_data={"boitier_lovage": {"enabled": True, "ancrage": "metallique", "hauteur_mat_m": 2.0, "echelle": "Echelle"}}
             )["has_echelle"]
         )
-        self.assertTrue(
+        self.assertFalse(
             ndc_generator.extract_lovage_ndc_context(
                 {}, input_data={"boitier_lovage": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.5}}
             )["has_echelle"]
@@ -587,20 +588,23 @@ class GeodataModularAndPerfUnitTests(SimpleTestCase):
                 {}, input_data={"boitier_lovage": {"enabled": True, "ancrage": "metallique", "hauteur_mat_m": 1.95, "echelle": "Echelle"}}
             )["has_echelle"]
         )
-        self.assertTrue(
+        self.assertFalse(
             ndc_generator.extract_rrh_ndc_context(
-                {}, input_data={"rrh_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.2}}
+                {}, input_data={"rrh_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.2, "echelle": "Echelle"}}
             )["has_echelle"]
         )
         self.assertFalse(
             ndc_generator.extract_rru_ndc_context(
-                {}, input_data={"rru_equipment": {"enabled": True, "ancrage": "metallique", "hauteur_mat_m": 1.5, "echelle": "Echelle"}}
+                {}, input_data={"rru_equipment": {"enabled": True, "ancrage": "metallique", "hauteur_mat_m": 2.5, "echelle": "Echelle"}}
             )["has_echelle"]
         )
         self.assertFalse(resolve_support_has_echelle({"td_equipment": {"enabled": True, "hauteur_mat_m": 1.7}}, kind="td"))
-        self.assertTrue(resolve_support_has_echelle({"td_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.0}}, kind="td"))
+        self.assertFalse(resolve_support_has_echelle({"td_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.0, "echelle": "Echelle"}}, kind="td"))
         self.assertFalse(resolve_support_has_echelle({"tgbt_equipment": {"enabled": True, "hauteur_mat_m": 1.5}}, kind="tgbt"))
-        self.assertTrue(resolve_support_has_echelle({"tgbt_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.1}}, kind="tgbt"))
+        self.assertFalse(resolve_support_has_echelle({"tgbt_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.1, "echelle": "Echelle"}}, kind="tgbt"))
+        # Confirm FH still applies the >= 2.0 m rule
+        self.assertFalse(resolve_support_has_echelle({"fh_equipment": {"enabled": True, "hauteur_mat_m": 1.95}}, kind="fh"))
+        self.assertTrue(resolve_support_has_echelle({"fh_equipment": {"enabled": True, "ancrage": "dallettes", "hauteur_mat_m": 2.0}}, kind="fh"))
 
         # Verify stage hash invariance to legacy/manual echelle strings when height is fixed
         from utils.ndc_hash import compute_stage_hashes
@@ -1207,6 +1211,143 @@ class GeodataModularAndPerfUnitTests(SimpleTestCase):
         out = StringIO()
         call_command("sync_catalogue", "--dry-run", stdout=out)
         self.assertIn("[DRY-RUN] Validated", out.getvalue())
+
+    def test_td_wind_context_hash_echelle_and_template_rendering(self):
+        from django.template.loader import render_to_string
+        from utils.domain_constants import resolve_sans_plot, resolve_support_has_echelle
+        from utils.ndc_hash import compute_ndc_hash, compute_stage_hashes, detect_calculation_type
+
+        base_env = {"region": 2, "terrain_type": "IIIa", "building_height_m": 15.0}
+        payload_avec = {
+            "operateur": "free",
+            "environment": base_env,
+            "td_equipment": {
+                "enabled": True,
+                "reference": "td_5g",
+                "ancrage": "metallique",
+                "sans_plot": False,
+                "with_plot": True,
+                "hauteur_mat_m": 2.0,
+                "cf_front": 1.0,
+                "cf_lat": 1.0,
+            },
+        }
+        payload_sans = {
+            "operateur": "free",
+            "environment": base_env,
+            "td_equipment": {
+                "enabled": True,
+                "reference": "td_5g",
+                "ancrage": "dallettes",
+                "sans_plot": True,
+                "with_plot": False,
+                "hauteur_mat_m": 1.7,
+                "cf_front": 1.0,
+                "cf_lat": 1.0,
+            },
+        }
+        payload_bouygues = {
+            **payload_avec,
+            "operateur": "bouygues",
+        }
+
+        self.assertEqual(detect_calculation_type(payload_avec), "td")
+        self.assertEqual(detect_calculation_type(payload_sans), "td_sans_plot")
+        self.assertEqual(detect_calculation_type(payload_bouygues), "antenna")
+
+        self.assertFalse(resolve_sans_plot(payload_avec, kind="td"))
+        self.assertTrue(resolve_sans_plot(payload_sans, kind="td"))
+        self.assertFalse(resolve_support_has_echelle(payload_avec, kind="td"))
+        self.assertFalse(resolve_support_has_echelle(payload_sans, kind="td"))
+
+        h_avec = compute_ndc_hash("td", payload_avec)
+        h_sans = compute_ndc_hash("td_sans_plot", payload_sans)
+        self.assertNotEqual(h_avec, h_sans)
+        stages_avec = compute_stage_hashes(payload_avec, "td")
+        stages_sans = compute_stage_hashes(payload_sans, "td_sans_plot")
+        self.assertIn("td", stages_avec)
+        self.assertIn("td", stages_sans)
+        self.assertNotEqual(stages_avec["td"], stages_sans["td"])
+
+        # Context extraction with catalogue fallback + Cf=1.0
+        ctx = ndc_generator.extract_td_ndc_context({}, input_data=payload_avec, qp_val=100.0)
+        self.assertTrue(ctx["is_td"])
+        self.assertFalse(ctx["is_sans_plot"])
+        self.assertFalse(ctx["has_echelle"])
+        self.assertEqual(ctx["mast_section"], "TRON 88x3.2")
+        self.assertEqual(ctx["plot_section"], "TCAR 150x5")
+        self.assertEqual(ctx["hauteur_mat_m"], 2.0)
+        item = ctx["items"][0]
+        self.assertEqual(item["name"], "TD 5G")
+        self.assertEqual(item["cf_front"], 1.0)
+        self.assertEqual(item["cf_lat"], 1.0)
+        self.assertEqual(item["weight_kg"], 60.0)
+        self.assertGreater(item["fw_front"], 0.0)
+        self.assertGreater(item["fw_lat"], 0.0)
+
+        # Render td.html (avec plot, NO echelle even on 2.0m mast — only FH has 2m+ echelle)
+        html_avec = render_to_string("ndc/td.html", {
+            "region": 2,
+            "terrain_type": "IIIa",
+            "building_height": 15,
+            "vb_m_s": 24,
+            "kr_z": 0.22,
+            "cr_z": 0.96,
+            "vm_z": 23.04,
+            "iv_z": 0.23,
+            "qp_z": 100.0,
+            "fw_mat": 8.8,
+            "td_name": item["name"],
+            "td_items": ctx["items"],
+            "td_qty_total": 1,
+            "td_has_echelle": False,
+            "td_sans_plot": False,
+            "is_sans_plot": False,
+            "td_mat_section": "TRON 88x3.2",
+            "td_mat_diam": "88.9",
+            "td_mat_epaisseur": "3.2",
+            "td_mat_longueur": 2000,
+            "td_mat_longueur_m": 2.0,
+            "td_plot_section": "TCAR 150x5",
+            "td_plot_longueur_m": 0.5,
+            "td_screenshot_abs": "/tmp/td_3d.jpg",
+            "td_tableau_charges_abs": "/tmp/td_charges.png",
+            "td_verification_screenshot_abs": "/tmp/td_verif.jpg",
+            "td_note_mat_images": ["/tmp/td_mat_1.png"],
+            "td_note_plot_images": ["/tmp/td_plot_1.png"],
+            "td_assemblage_images": ["/tmp/td_ass_1.png"],
+        })
+        self.assertIn("TD 5G", html_avec)
+        self.assertIn("TRON 88x3.2", html_avec)
+        self.assertIn("2000 mm", html_avec)
+        self.assertIn("TCAR 150x5", html_avec)
+        self.assertNotIn("<td>Echelle</td>", html_avec)
+        self.assertIn("Pas de point d’ancrage sur le mât", html_avec)
+        self.assertIn("Vérification du plot TCAR 150x5 mm", html_avec)
+        self.assertIn("Assemblage Mat/Plot métallique", html_avec)
+
+        # Render td.html (sans plot + <2.0m mast -> no ladder, no plot/assemblage)
+        html_sans = render_to_string("ndc/td.html", {
+            "region": 2,
+            "terrain_type": "IIIa",
+            "building_height": 15,
+            "vb_m_s": 24,
+            "qp_z": 100.0,
+            "td_name": "Mini TD 5G",
+            "td_items": [],
+            "td_has_echelle": False,
+            "td_sans_plot": True,
+            "is_sans_plot": True,
+            "td_mat_section": "TRON 88x3.2",
+            "td_mat_longueur": 1700,
+            "td_mat_longueur_m": 1.7,
+            "td_note_plot_images": ["/tmp/td_plot_1.png"],
+            "td_assemblage_images": ["/tmp/td_ass_1.png"],
+        })
+        self.assertIn("Mini TD 5G", html_sans)
+        self.assertIn("Pas de point d’ancrage sur le mât", html_sans)
+        self.assertNotIn("TCAR 150x5", html_sans)
+        self.assertNotIn("<h2>Assemblage Mat/Plot métallique</h2>", html_sans)
 
 
 class GeodataDatabaseRegressionTests(TestCase):

@@ -64,6 +64,20 @@ def validate_calculation_mast_heights(input_data: dict) -> None:
         h_val = validate_hauteur_mat_m(raw_h, "boitier_lovage.hauteur_mat_m")
         lovage_blk["hauteur_mat_m"] = h_val
 
+    # 4. Zone Technique: TD (defaults to 2.00 m if omitted by legacy clients)
+    td_blk = input_data.get("td_equipment")
+    if isinstance(td_blk, dict) and td_blk.get("enabled"):
+        sub_struct = input_data.get("structure_td") or {}
+        raw_h = td_blk.get("hauteur_mat_m")
+        if raw_h is None:
+            raw_h = sub_struct.get("hauteur_mat_m")
+        if raw_h is None and not has_antenna:
+            raw_h = (input_data.get("structure") or {}).get("hauteur_mat_m")
+        if raw_h is None:
+            raw_h = 2.00
+        h_val = validate_hauteur_mat_m(raw_h, "td_equipment.hauteur_mat_m")
+        td_blk["hauteur_mat_m"] = h_val
+
 
 def get_support_mast_height_m(result_data: dict, kind: str, fallback_h: float = None) -> float:
     """
@@ -85,4 +99,6 @@ def get_support_mast_height_m(result_data: dict, kind: str, fallback_h: float = 
             return float(fallback_h)
         except (ValueError, TypeError):
             pass
+    if kind == "td":
+        return 2.0
     return 1.5 if kind in ("rrh", "rru", "lovage", "boitier_lovage") else 1.7

@@ -278,6 +278,36 @@ class BoitierLovageSerializer(serializers.Serializer):
     gps = GpsEquipmentSerializer(required=False, allow_null=True)
     mdea = ConvertisseurMdeaSerializer(required=False, allow_null=True)
 
+class StructureTDSerializer(serializers.Serializer):
+    mast_section = serializers.CharField(required=False, allow_blank=True, allow_null=True, default="TRON 88x3.2")
+    plot_section = serializers.CharField(required=False, allow_blank=True, allow_null=True, default="TCAR 150x5")
+    hauteur_mat_m = serializers.FloatField(required=False, allow_null=True, default=2.0)
+    hauteur_plot_m = serializers.FloatField(required=False, allow_null=True, default=0.50)
+    sans_plot = serializers.BooleanField(required=False, default=False)
+    with_plot = serializers.BooleanField(required=False, allow_null=True, default=None)
+
+
+class TDEquipmentSerializer(serializers.Serializer):
+    enabled = serializers.BooleanField(required=False, default=False)
+    type = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    reference = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    tgbt_reference = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    quantity = serializers.IntegerField(required=False, default=1, allow_null=True, min_value=1)
+    hauteur_mat_m = serializers.FloatField(required=False, allow_null=True, default=2.0)
+    ancrage = serializers.ChoiceField(choices=['metallique', 'beton', 'dallettes'], required=False, allow_null=True)
+    echelle = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    sans_plot = serializers.BooleanField(required=False, allow_null=True, default=None)
+    with_plot = serializers.BooleanField(required=False, allow_null=True, default=None)
+    cf_front = serializers.FloatField(required=False, allow_null=True, default=1.0)
+    cf_lat = serializers.FloatField(required=False, allow_null=True, default=1.0)
+    hauteur_mm = serializers.FloatField(required=False, allow_null=True)
+    largeur_mm = serializers.FloatField(required=False, allow_null=True)
+    epaisseur_mm = serializers.FloatField(required=False, allow_null=True)
+    poids_kg = serializers.FloatField(required=False, allow_null=True)
+    dimensions = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    items = EquipmentItemSerializer(many=True, required=False)
+
+
 class CatalogueMatchSerializer(serializers.Serializer):
     found = serializers.BooleanField(required=False, default=False)
     equipment_id = serializers.IntegerField(required=False, allow_null=True)
@@ -290,6 +320,7 @@ class CalculationPayloadSerializer(serializers.Serializer):
     is_rru = serializers.BooleanField(required=False, default=False)
     is_fh = serializers.BooleanField(required=False, default=False)
     is_lovage = serializers.BooleanField(required=False, default=False)
+    is_td = serializers.BooleanField(required=False, default=False)
     sans_plot = serializers.BooleanField(required=False, default=None, allow_null=True)
     operateur = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     calculation_type = serializers.CharField(required=False, allow_blank=True, allow_null=True)
@@ -300,6 +331,7 @@ class CalculationPayloadSerializer(serializers.Serializer):
     structure = StructureSerializer()
     structure_fh = StructureFHSerializer(required=False, allow_null=True)
     structure_lovage = StructureLovageSerializer(required=False, allow_null=True)
+    structure_td = StructureTDSerializer(required=False, allow_null=True)
     antenna_4g = AntennaSerializer(required=False, allow_null=True)
     antenna_5g = AntennaSerializer(required=False, allow_null=True)
     equipment = EquipmentPayloadSerializer(required=False, allow_null=True)
@@ -308,6 +340,7 @@ class CalculationPayloadSerializer(serializers.Serializer):
     rru_equipment = RRUEquipmentSerializer(required=False, allow_null=True)
     boitier_lovage = BoitierLovageSerializer(required=False, allow_null=True)
     lovage_equipment = BoitierLovageSerializer(required=False, allow_null=True)
+    td_equipment = TDEquipmentSerializer(required=False, allow_null=True)
     gps = GpsEquipmentSerializer(required=False, allow_null=True)
     convertisseur_mdea = ConvertisseurMdeaSerializer(required=False, allow_null=True)
     catalogue_match = CatalogueMatchSerializer(required=False, allow_null=True)

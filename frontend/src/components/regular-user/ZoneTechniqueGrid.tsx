@@ -11,7 +11,6 @@ import { CabEquipmentToggle } from './equipment/CabEquipmentToggle';
 import { AtelierEnergieEquipmentToggle } from './equipment/AtelierEnergieEquipmentToggle';
 import { PileAmodEquipmentToggle } from './equipment/PileAmodEquipmentToggle';
 import { ConvertisseurMdeaEquipmentToggle } from './equipment/ConvertisseurMdeaEquipmentToggle';
-import { resolveSupportEchelle } from '../../config/equipmentRegistry';
 import type { CatalogueConfig, ZoneTechniqueData } from './types';
 
 export interface ZoneTechniqueGridProps {
@@ -60,10 +59,10 @@ export function ZoneTechniqueGrid({
           setTdReference={(val) => onChange({ tdReference: val })}
           foundationType={data.tdFoundationType || 'dallettes'}
           setFoundationType={(val) => onChange({ tdFoundationType: val })}
-          hauteurMatM={data.tdHauteurMatM ?? 1.70}
+          hauteurMatM={data.tdHauteurMatM ?? 2.0}
           setHauteurMatM={(val) => onChange({
             tdHauteurMatM: val,
-            tdEchelle: resolveSupportEchelle(val, 1.70),
+            tdEchelle: "Pas d'échelle",
           })}
           tdOptions={config?.td_references || []}
           operator={operator}
@@ -91,7 +90,7 @@ export function ZoneTechniqueGrid({
           hauteurMatM={data.boitierLovageHauteurMatM ?? 1.50}
           setHauteurMatM={(val) => onChange({
             boitierLovageHauteurMatM: val,
-            boitierLovageEchelle: resolveSupportEchelle(val, 1.50),
+            boitierLovageEchelle: "Pas d'échelle",
           })}
           boitierOptions={config?.boitier_lovage_references || []}
           operator={operator}
@@ -164,7 +163,7 @@ export function ZoneTechniqueGrid({
             hauteurMatM={data.tgbtHauteurMatM ?? 1.50}
             setHauteurMatM={(val) => onChange({
               tgbtHauteurMatM: val,
-              tgbtEchelle: resolveSupportEchelle(val, 1.50),
+              tgbtEchelle: "Pas d'échelle",
             })}
             options={(config?.tgbt_references || []).filter(item => item.id !== 'tgbt_standard_300' && item.reference !== 'TGBT 300x255x160mm' && item.reference !== '300x255x160mm')}
           />
@@ -220,7 +219,7 @@ export function ZoneTechniqueGrid({
         hauteurMatM={data.boitierLovageHauteurMatM ?? 1.50}
         setHauteurMatM={(val) => onChange({
           boitierLovageHauteurMatM: val,
-          boitierLovageEchelle: resolveSupportEchelle(val, 1.50),
+          boitierLovageEchelle: "Pas d'échelle",
         })}
         boitierOptions={config?.boitier_lovage_references || []}
         operator={operator}

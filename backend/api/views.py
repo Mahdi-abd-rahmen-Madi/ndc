@@ -305,15 +305,15 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
                         eq_h_num = float(raw_eq_h) if raw_eq_h is not None else default_h
                     except (ValueError, TypeError):
                         eq_h_num = default_h
-                    eq_blk["echelle"] = resolve_support_echelle_label(eq_h_num, default_h)
+                    eq_blk["echelle"] = resolve_support_echelle_label(eq_h_num, default_h, kind=kind)
                 else:
                     eq_blk["enabled"] = False
                     eq_blk["items"] = []
 
-        for zt_eq_key, zt_default_h in (("td_equipment", 1.70), ("tgbt_equipment", 1.50)):
+        for zt_eq_key, zt_kind, zt_default_h in (("td_equipment", "td", 2.0), ("tgbt_equipment", "tgbt", 1.50)):
             zt_blk = input_data.get(zt_eq_key)
             if isinstance(zt_blk, dict) and zt_blk.get("enabled"):
-                zt_blk["echelle"] = resolve_support_echelle_label(zt_blk.get("hauteur_mat_m"), zt_default_h)
+                zt_blk["echelle"] = resolve_support_echelle_label(zt_blk.get("hauteur_mat_m"), zt_default_h, kind=zt_kind)
 
         if (calc_type in ("fh", "fh_sans_plot", "antenna_with_fh", "antenna_with_fh_sans_plot")
                 or input_data.get("is_fh")
@@ -347,7 +347,7 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
                 lovage_blk["sans_plot"] = is_lv_sp
                 lovage_blk["with_plot"] = not is_lv_sp
                 lovage_blk.setdefault("hauteur_mat_m", lv_h)
-                lovage_blk["echelle"] = resolve_support_echelle_label(lv_h, 1.50)
+                lovage_blk["echelle"] = resolve_support_echelle_label(lv_h, 1.50, kind="lovage")
                 lovage_blk.setdefault("cf_front", 1.47)
                 lovage_blk.setdefault("cf_lat", 1.19)
                 comounts = resolve_lovage_comounts(input_data)
@@ -372,6 +372,44 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
                     "plot_section": None if is_lv_sp else "TCAR 150x5",
                     "hauteur_mat_m": lv_h,
                     "hauteur_plot_m": 0.0 if is_lv_sp else 0.50,
+                }
+
+        op_norm = normalize_operator(input_data.get("operateur") or input_data.get("operator"), fallback_site=input_data.get("site"))
+        if op_norm not in OPERATORS_WITHOUT_TD and (
+            calc_type in ("td", "td_sans_plot", "antenna_with_td", "antenna_with_td_sans_plot")
+            or "td" in calc_type.split("_")
+            or input_data.get("is_td")
+            or (isinstance(input_data.get("td_equipment"), dict) and input_data["td_equipment"].get("enabled"))
+        ):
+            td_blk = input_data.get("td_equipment")
+            is_td_sp = resolve_sans_plot(input_data, calc_type=calc_type, kind="td")
+            td_h = (td_blk or {}).get("hauteur_mat_m")
+            if td_h is None:
+                td_h = (input_data.get("structure_td") or {}).get("hauteur_mat_m")
+            if td_h is None:
+                td_h = 2.0
+            if isinstance(td_blk, dict):
+                td_blk["sans_plot"] = is_td_sp
+                td_blk["with_plot"] = not is_td_sp
+                td_blk.setdefault("hauteur_mat_m", td_h)
+                td_blk["echelle"] = resolve_support_echelle_label(td_h, 2.0, kind="td")
+                td_blk.setdefault("cf_front", 1.0)
+                td_blk.setdefault("cf_lat", 1.0)
+            if not input_data.get("structure_td") and not input_data.get("is_td"):
+                input_data["structure_td"] = {
+                    "mast_section": "TRON 88x3.2",
+                    "plot_section": None if is_td_sp else "TCAR 150x5",
+                    "hauteur_mat_m": td_h,
+                    "hauteur_plot_m": 0.0 if is_td_sp else 0.50,
+                    "sans_plot": is_td_sp,
+                    "with_plot": not is_td_sp,
+                }
+            if input_data.get("is_td") and not input_data.get("structure"):
+                input_data["structure"] = {
+                    "mast_section": "TRON 88x3.2",
+                    "plot_section": None if is_td_sp else "TCAR 150x5",
+                    "hauteur_mat_m": td_h,
+                    "hauteur_plot_m": 0.0 if is_td_sp else 0.50,
                 }
 
         if input_data.get("sans_plot") is None:
@@ -773,7 +811,7 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
             calc_type_low == "antenna"
             or calc_type_low.startswith("antenna_with_")
             or bool(inp.get("antenna_4g") or inp.get("antenna_5g"))
-        ) and calc_type_low not in ("rrh", "rrh_sans_plot", "rru", "rru_sans_plot", "fh", "fh_sans_plot", "lovage", "lovage_sans_plot")
+        ) and calc_type_low not in ("rrh", "rrh_sans_plot", "rru", "rru_sans_plot", "fh", "fh_sans_plot", "lovage", "lovage_sans_plot", "td", "td_sans_plot")
 
         has_rrh = (
             bool(result_data.get("has_rrh"))
@@ -806,6 +844,15 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
             or (isinstance(lovage_inp, dict) and bool(lovage_inp.get("enabled")))
             or bool(inp.get("is_lovage"))
             or "lovage" in calc_type_low
+        )
+        td_inp = inp.get("td_equipment") or {}
+        has_td = (
+            bool(result_data.get("has_td"))
+            or bool(result_data.get("is_td"))
+            or "td" in active_eqs
+            or (isinstance(td_inp, dict) and bool(td_inp.get("enabled")))
+            or bool(inp.get("is_td"))
+            or "td" in calc_type_low.split("_")
         )
 
         def _save_stage_uploaded_file(file_obj, subdir, filename):
@@ -1033,6 +1080,42 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
                 existing_lovage_files = job.result_data.get("lovage_files") if isinstance(job.result_data.get("lovage_files"), dict) else {}
                 existing_lovage_files.update(lovage_files_saved)
                 job.result_data["lovage_files"] = existing_lovage_files
+
+        # 4c. TD Support Files (Zone Technique - independent block)
+        if has_td or any(k in files for k in (
+            'note_de_calcul_td', 'td_note_de_calcul', 'td_note_mat', 'td_note_plot',
+            'td_assemblage_note', 'td_verification_screenshot', 'td_tableau_charges',
+            'td_loads_table', 'td_reactions_file', 'td_screenshot',
+        )):
+            td_files_saved = {}
+            td_ndc = files.get("note_de_calcul_td") or files.get("td_note_de_calcul")
+            if td_ndc:
+                ext = os.path.splitext(td_ndc.name)[1] or ".rtf"
+                td_files_saved["note_de_calcul"] = _save_stage_uploaded_file(td_ndc, "notes_td", f"job_{job.id}_td_note_de_calcul{ext}")
+
+            td_mat = files.get("td_note_mat") or td_ndc
+            if td_mat:
+                td_files_saved["note_mat"] = _save_stage_uploaded_file(td_mat, "notes_td", f"job_{job.id}_td_note_mat.rtf")
+            if 'td_note_plot' in files:
+                td_files_saved["note_plot"] = _save_stage_uploaded_file(files['td_note_plot'], "notes_td", f"job_{job.id}_td_note_plot.rtf")
+            if 'td_assemblage_note' in files:
+                td_files_saved["assemblage_note"] = _save_stage_uploaded_file(files['td_assemblage_note'], "notes_td", f"job_{job.id}_td_assemblage_note.rtf")
+            if 'td_verification_screenshot' in files:
+                td_files_saved["td_verification_screenshot"] = _save_stage_uploaded_file(files['td_verification_screenshot'], "verif_td", f"job_{job.id}_td_verification.jpg")
+            td_charges = files.get("td_tableau_charges") or files.get("td_loads_table")
+            if td_charges:
+                td_files_saved["td_tableau_charges"] = _save_stage_uploaded_file(td_charges, "charges_td", f"job_{job.id}_td_tableau_charges.png")
+            if 'td_reactions_file' in files:
+                td_files_saved["td_reactions_file"] = _save_stage_uploaded_file(files['td_reactions_file'], "reactions_td", f"job_{job.id}_td_reactions.txt")
+            if 'td_screenshot' in files:
+                td_files_saved["td_screenshot"] = _save_stage_uploaded_file(files['td_screenshot'], "screenshots_td", f"job_{job.id}_td_3d_view.jpg")
+
+            if td_files_saved:
+                if not isinstance(job.result_data, dict):
+                    job.result_data = {}
+                existing_td_files = job.result_data.get("td_files") if isinstance(job.result_data.get("td_files"), dict) else {}
+                existing_td_files.update(td_files_saved)
+                job.result_data["td_files"] = existing_td_files
 
         # 5. Strict Quality & Completeness Validation
         from .services import validate_calculation_artifacts

@@ -247,6 +247,37 @@ def resolve_sans_plot(
                 return False
         return "lovage_sans_plot" in ct
 
+    if eq_kind in ("td", "td_sans_plot") or (
+        not kind
+        and (
+            inp.get("is_td") is True
+            or ct in ("td", "td_sans_plot", "antenna_with_td", "antenna_with_td_sans_plot")
+        )
+    ):
+        td_eq = inp.get("td_equipment") if isinstance(inp.get("td_equipment"), dict) else {}
+        td_sub = res.get("td") if isinstance(res.get("td"), dict) else {}
+        struct_td = inp.get("structure_td") if isinstance(inp.get("structure_td"), dict) else {}
+        for explicit in (
+            res.get("td_sans_plot"),
+            _invert_bool(res.get("td_with_plot")),
+            td_sub.get("sans_plot"),
+            _invert_bool(td_sub.get("with_plot")),
+            td_eq.get("sans_plot"),
+            _invert_bool(td_eq.get("with_plot")),
+            _from_ancrage(td_eq.get("ancrage")),
+            inp.get("td_sans_plot"),
+            _invert_bool(inp.get("td_with_plot")),
+            struct_td.get("sans_plot"),
+            _invert_bool(struct_td.get("with_plot")),
+            inp.get("sans_plot"),
+            struct.get("sans_plot"),
+        ):
+            if explicit is True:
+                return True
+            if explicit is False:
+                return False
+        return "td_sans_plot" in ct
+
     if eq_kind in ("rru", "rru_sans_plot") or (not kind and (inp.get("is_rru") is True or ct in ("rru", "rru_sans_plot", "antenna_with_rru", "antenna_with_rru_sans_plot"))):
         rru_eq = inp.get("rru_equipment") if isinstance(inp.get("rru_equipment"), dict) else {}
         rru_sub = res.get("rru") if isinstance(res.get("rru"), dict) else {}
@@ -295,7 +326,7 @@ def resolve_sans_plot(
             return True
         if explicit is False:
             return False
-    return "rrh_sans_plot" in ct or (eq_kind not in ("rrh", "rru", "fh", "lovage") and "sans_plot" in ct)
+    return "rrh_sans_plot" in ct or (eq_kind not in ("rrh", "rru", "fh", "lovage", "td") and "sans_plot" in ct)
 
 
 SUPPORT_ECHELLE_MIN_MAST_HEIGHT_M: float = 2.0
@@ -303,13 +334,19 @@ SUPPORT_ECHELLE_MIN_MAST_HEIGHT_M: float = 2.0
 
 def resolve_support_echelle_label(
     hauteur_mat_m: Optional[float],
-    default_h: float = 1.50,
+    default_h: float = 1.70,
+    kind: str = "fh",
 ) -> str:
     """
-    Canonical ladder label for auxiliary supports:
-    - hauteur_mat_m < 2.0 m  -> "Pas d'échelle"
-    - hauteur_mat_m >= 2.0 m -> "Echelle"
+    Canonical ladder label for auxiliary supports.
+    Only FH applies the automatic >= 2.0 m ladder rule:
+    - kind == "fh" and hauteur_mat_m >= 2.0 m -> "Echelle"
+    - kind == "fh" and hauteur_mat_m < 2.0 m  -> "Pas d'échelle"
+    - all other auxiliary supports (RRH, RRU, Boîtier de Lovage, TD, TGBT, ...)
+      NEVER apply the 2m+ ladder rule -> ALWAYS "Pas d'échelle"
     """
+    if (kind or "fh").lower().strip() != "fh":
+        return "Pas d'échelle"
     try:
         h_num = float(hauteur_mat_m) if hauteur_mat_m is not None else default_h
     except (ValueError, TypeError):
@@ -325,29 +362,32 @@ def resolve_support_has_echelle(
     hauteur_mat_m: Optional[float] = None,
 ) -> bool:
     """
-    Canonical ladder (echelle) resolution for auxiliary supports (FH, RRH, RRU, Boîtier de Lovage, TD, TGBT).
-    Automatic height-only rule regardless of ancrage / `sans_plot`:
+    Canonical ladder (echelle) resolution for auxiliary supports.
+    Only FH (`kind == "fh"`) applies the automatic >= 2.0 m ladder rule:
     - hauteur_mat_m < 2.0 m  -> False ("Pas d'échelle")
     - hauteur_mat_m >= 2.0 m -> True ("Echelle")
+    All other auxiliary supports from aérien (RRH, RRU) and zone technique
+    (Boîtier de Lovage, TD, TGBT) ALWAYS return False ("Pas d'échelle").
     Never reads main antenna `structure.echelle`.
     """
-    del is_sans_plot  # Kept for signature backward-compatibility; height alone governs ladder presence.
+    del is_sans_plot  # Kept for signature backward-compatibility; height alone governs FH ladder presence.
 
     k = (kind or "fh").lower().strip()
+    if k != "fh":
+        return False
+
     inp = parse_json_dict(input_data)
     res = parse_json_dict(result_data)
-    eq_key = "boitier_lovage" if k in ("lovage", "boitier_lovage") else f"{k}_equipment"
-    sub_key = "lovage" if k in ("lovage", "boitier_lovage") else k
-    struct_key = f"structure_{sub_key}"
+    eq_key = "fh_equipment"
+    sub_key = "fh"
+    struct_key = "structure_fh"
 
     eq_in = inp.get(eq_key) if isinstance(inp.get(eq_key), dict) else {}
-    if not eq_in and sub_key == "lovage" and isinstance(inp.get("lovage_equipment"), dict):
-        eq_in = inp.get("lovage_equipment")
     sub_res = res.get(sub_key) if isinstance(res.get(sub_key), dict) else {}
     sub_res_sp = sub_res.get("structure_params") if isinstance(sub_res.get("structure_params"), dict) else {}
     struct_in = inp.get(struct_key) if isinstance(inp.get(struct_key), dict) else {}
 
-    default_h = 1.70 if sub_key in ("fh", "td") else 1.50
+    default_h = 1.70
     raw_h = hauteur_mat_m
     if raw_h is None:
         raw_h = eq_in.get("hauteur_mat_m")

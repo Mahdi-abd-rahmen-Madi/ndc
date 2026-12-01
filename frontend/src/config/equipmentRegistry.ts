@@ -32,8 +32,12 @@ export const FH_ECHELLE_MIN_MAST_HEIGHT_M = SUPPORT_ECHELLE_MIN_MAST_HEIGHT_M;
 
 export function resolveSupportEchelle(
   hauteurMatM?: number | null,
-  defaultHauteurMatM = 1.50
+  defaultHauteurMatM = 1.70,
+  kind: string = 'fh'
 ): string {
+  if ((kind || 'fh').toLowerCase().trim() !== 'fh') {
+    return "Pas d'échelle";
+  }
   const h = Number(hauteurMatM ?? defaultHauteurMatM);
   return Number.isFinite(h) && h >= SUPPORT_ECHELLE_MIN_MAST_HEIGHT_M
     ? 'Echelle'
@@ -132,15 +136,15 @@ export function extractSectorAerialState(sector?: SectorData) {
   const fhFoundationType = sector?.fhFoundationType || fallbackFoundation;
   const fhSansPlot = isSansPlotFromFoundation(fhFoundationType);
   const fhHauteurMatM = sector?.fhHauteurMatM ?? 1.70;
-  const fhEchelle = resolveSupportEchelle(fhHauteurMatM, 1.70);
+  const fhEchelle = resolveSupportEchelle(fhHauteurMatM, 1.70, 'fh');
   const rrhFoundationType = sector?.rrhFoundationType || fallbackFoundation;
   const rrhSansPlot = isSansPlotFromFoundation(rrhFoundationType);
   const rrhHauteurMatM = sector?.rrhHauteurMatM ?? 1.50;
-  const rrhEchelle = resolveSupportEchelle(rrhHauteurMatM, 1.50);
+  const rrhEchelle = "Pas d'échelle";
   const rruFoundationType = sector?.rruFoundationType || fallbackFoundation;
   const rruSansPlot = isSansPlotFromFoundation(rruFoundationType);
   const rruHauteurMatM = sector?.rruHauteurMatM ?? 1.50;
-  const rruEchelle = resolveSupportEchelle(rruHauteurMatM, 1.50);
+  const rruEchelle = "Pas d'échelle";
   return {
     hasFhEquipment: !!sector?.hasFhEquipment,
     fhSansPlot,
@@ -354,7 +358,7 @@ export function buildSectorEquipmentPayload({
       ancrage: allowRrh && aerial.hasRrhEquipment ? aerial.rrhFoundationType : null,
       hauteur_mat_m: Number(aerial.rrhHauteurMatM ?? 1.50),
       echelle: allowRrh && aerial.hasRrhEquipment && !aerial.hasRruEquipment
-        ? resolveSupportEchelle(aerial.rrhHauteurMatM, 1.50)
+        ? "Pas d'échelle"
         : null,
       items: allowRrh && aerial.hasRrhEquipment && !aerial.hasRruEquipment
         ? aerial.rrhItems.map(item => ({ reference: resolveRrh(item.reference), quantity: item.quantity }))
@@ -367,7 +371,7 @@ export function buildSectorEquipmentPayload({
       ancrage: aerial.hasRruEquipment ? aerial.rruFoundationType : null,
       hauteur_mat_m: Number(aerial.rruHauteurMatM ?? 1.50),
       echelle: aerial.hasRruEquipment
-        ? resolveSupportEchelle(aerial.rruHauteurMatM, 1.50)
+        ? "Pas d'échelle"
         : null,
       items: aerial.hasRruEquipment
         ? aerial.rruItems.map(item => ({ reference: resolveRru(item.reference), quantity: item.quantity }))
@@ -377,10 +381,10 @@ export function buildSectorEquipmentPayload({
       const tdEnabled = allowTd && zt.hasTdEquipment;
       const tdFoundation = zt.tdFoundationType || 'dallettes';
       const tdSansPlot = isSansPlotFromFoundation(tdFoundation);
-      const tdH = Number(zt.tdHauteurMatM ?? 1.70);
-      const tdEchelle = resolveSupportEchelle(tdH, 1.70);
+      const tdH = Number(zt.tdHauteurMatM ?? 2.0);
       return {
         enabled: tdEnabled,
+        quantity: tdEnabled ? 1 : null,
         type: tdEnabled ? zt.tdType : null,
         reference: tdEnabled ? zt.tdReference : null,
         tgbt_reference: tdEnabled && zt.tdType === 'monophase' ? zt.tgbtReference : null,
@@ -388,15 +392,30 @@ export function buildSectorEquipmentPayload({
         sans_plot: tdSansPlot,
         with_plot: !tdSansPlot,
         hauteur_mat_m: tdH,
-        echelle: tdEnabled ? tdEchelle : null,
+        echelle: tdEnabled ? "Pas d'échelle" : null,
+        cf_front: 1.0,
+        cf_lat: 1.0,
       };
     })(),
+    structure_td: allowTd && zt.hasTdEquipment
+      ? (() => {
+          const tdFoundation = zt.tdFoundationType || 'dallettes';
+          const tdSansPlot = isSansPlotFromFoundation(tdFoundation);
+          return {
+            mast_section: 'TRON 88x3.2',
+            plot_section: tdSansPlot ? null : 'TCAR 150x5',
+            hauteur_mat_m: Number(zt.tdHauteurMatM ?? 2.0),
+            hauteur_plot_m: tdSansPlot ? 0.0 : 0.50,
+            sans_plot: tdSansPlot,
+            with_plot: !tdSansPlot,
+          };
+        })()
+      : null,
     tgbt_equipment: (() => {
       const tgbtEnabled = allowTgbt && zt.hasTgbt;
       const tgbtFoundation = zt.tgbtFoundationType || 'dallettes';
       const tgbtSansPlot = isSansPlotFromFoundation(tgbtFoundation);
       const tgbtH = Number(zt.tgbtHauteurMatM ?? 1.50);
-      const tgbtEchelle = resolveSupportEchelle(tgbtH, 1.50);
       return {
         enabled: tgbtEnabled,
         reference: tgbtEnabled ? (zt.tgbtReference || STATIC_EQUIPMENT_SPECS.tgbt.defaultRef) : null,
@@ -405,7 +424,7 @@ export function buildSectorEquipmentPayload({
         sans_plot: tgbtSansPlot,
         with_plot: !tgbtSansPlot,
         hauteur_mat_m: tgbtH,
-        echelle: tgbtEnabled ? tgbtEchelle : null,
+        echelle: tgbtEnabled ? "Pas d'échelle" : null,
       };
     })(),
     gps: {
@@ -429,7 +448,7 @@ export function buildSectorEquipmentPayload({
         sans_plot: lovageSansPlot,
         with_plot: !lovageSansPlot,
         hauteur_mat_m: lovageH,
-        echelle: zt.hasBoitierLovage ? resolveSupportEchelle(lovageH, 1.50) : null,
+        echelle: zt.hasBoitierLovage ? "Pas d'échelle" : null,
         cf_front: 1.47,
         cf_lat: 1.19,
         has_gps: hasGpsCoMount,

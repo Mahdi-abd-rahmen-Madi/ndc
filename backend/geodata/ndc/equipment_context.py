@@ -1296,3 +1296,385 @@ def extract_lovage_ndc_context(result_data: dict, input_data: dict = None, qp_va
     }
 
 
+TD_CF_FRONT = 1.0
+TD_CF_LAT = 1.0
+TD_DEFAULT_MAST_SECTION = "TRON 88x3.2"
+TD_DEFAULT_PLOT_SECTION = "TCAR 150x5"
+TD_DEFAULT_MAST_HEIGHT_M = 2.0
+TD_DEFAULT_PLOT_HEIGHT_M = 0.5
+
+
+def _lookup_td_catalogue_entry(ref_key: str) -> dict:
+    """Resolve a TD catalogue entry by id, reference, or name."""
+    if not ref_key:
+        return {}
+    needle = str(ref_key).strip().lower()
+    try:
+        from geodata.models import CatalogueConfig
+        cfg = CatalogueConfig.get_config()
+        refs = getattr(cfg, "td_references", None) or []
+    except Exception:
+        refs = []
+    if not refs:
+        try:
+            from geodata.catalogue_loader import FILE_MAPPING, load_raw_file
+            refs = load_raw_file(FILE_MAPPING['td']) or []
+        except Exception:
+            refs = []
+    for entry in refs:
+        if not isinstance(entry, dict):
+            continue
+        for k in ("id", "reference", "name"):
+            val = entry.get(k)
+            if val and str(val).strip().lower() == needle:
+                return entry
+    return {}
+
+
+def extract_td_ndc_context(result_data: dict, input_data: dict = None, qp_val: float = 0.0) -> dict:
+    """
+    Extracts TD (Tableau de Distribution - Zone Technique) data from result_data with fallback
+    to input_data + catalogue lookup for preview/pre-worker states.
+    """
+    from utils.domain_constants import resolve_sans_plot, resolve_support_has_echelle
+
+    result_data = result_data if isinstance(result_data, dict) else {}
+    input_data = input_data if isinstance(input_data, dict) else {}
+
+    td_sub = result_data.get("td") if isinstance(result_data.get("td"), dict) else {}
+    td_in = input_data.get("td_equipment") if isinstance(input_data.get("td_equipment"), dict) else {}
+
+    is_sans_plot = resolve_sans_plot(input_data, result_data, kind="td")
+
+    raw_items = result_data.get("td_items") or td_sub.get("td_items") or []
+    totals = result_data.get("td_totals") or td_sub.get("td_totals") or {}
+    has_worker_totals = isinstance(totals, dict) and bool(totals)
+    wind = get_support_wind(result_data, "td")
+    structure = get_support_structure_params(result_data, "td")
+
+    try:
+        qp = float(wind.get("qp_dan") or qp_val or 0.0)
+    except (ValueError, TypeError):
+        qp = 0.0
+
+    def _fmt_area(a_val: float) -> str:
+        s = f"{a_val:.4f}".rstrip("0").rstrip(".")
+        return s or "0"
+
+    items = []
+    if raw_items:
+        tot_qty = 0
+        tot_weight = 0.0
+        tot_fw_front = 0.0
+        tot_fw_lat = 0.0
+        f_front_parts = []
+        f_lat_parts = []
+
+        for idx, it in enumerate(raw_items, start=1):
+            if not isinstance(it, dict):
+                continue
+            qty = int(it.get("qty") or it.get("quantity") or 1)
+            h_mm = float(it.get("h_mm") or it.get("hauteur_mm") or 0.0)
+            w_mm = float(it.get("w_mm") or it.get("largeur_mm") or 0.0)
+            d_mm = float(it.get("d_mm") or it.get("epaisseur_mm") or it.get("t_mm") or 0.0)
+            dims_str = it.get("dimensions_str") or it.get("dimensions")
+            if not (h_mm and w_mm and d_mm) and dims_str:
+                parsed = _parse_envelope_dims_m(dims_str)
+                if parsed:
+                    h_mm, w_mm, d_mm = round(parsed[0] * 1000, 1), round(parsed[1] * 1000, 1), round(parsed[2] * 1000, 1)
+            if not dims_str:
+                dims_str = f"{h_mm:g} x {w_mm:g} x {d_mm:g}" if (h_mm or w_mm or d_mm) else "N/A"
+
+            weight_kg = float(it.get("weight_kg") or it.get("poids_kg") or 0.0)
+            weight_total = float(
+                it.get("weight_total_kg") if it.get("weight_total_kg") is not None else round(qty * weight_kg, 2)
+            )
+            cf_front = float(it.get("cf_front") if it.get("cf_front") is not None else TD_CF_FRONT)
+            cf_lat = float(it.get("cf_lat") if it.get("cf_lat") is not None else TD_CF_LAT)
+
+            a_front = float(
+                it.get("area_front_m2")
+                if it.get("area_front_m2") is not None
+                else (
+                    it.get("a_front")
+                    if it.get("a_front") is not None
+                    else (round((h_mm * w_mm) / 1e6, 4) if (h_mm and w_mm) else 0.0)
+                )
+            )
+            a_lat = float(
+                it.get("area_lat_m2")
+                if it.get("area_lat_m2") is not None
+                else (
+                    it.get("a_lat")
+                    if it.get("a_lat") is not None
+                    else (round((h_mm * d_mm) / 1e6, 4) if (h_mm and d_mm) else 0.0)
+                )
+            )
+
+            fw_f_raw = it.get("fw_front") if it.get("fw_front") is not None else it.get("fw_front_dan")
+            fw_l_raw = it.get("fw_lat") if it.get("fw_lat") is not None else it.get("fw_lat_dan")
+            fw_front_i = float(fw_f_raw) if fw_f_raw is not None else (round(qty * cf_front * a_front * qp, 2) if qp else 0.0)
+            fw_lat_i = float(fw_l_raw) if fw_l_raw is not None else (round(qty * cf_lat * a_lat * qp, 2) if qp else 0.0)
+
+            fw_front_formula = it.get("fw_front_formula") or (
+                f"{qty} * {cf_front:g} * {_fmt_area(a_front)} * {qp:.2f} = {fw_front_i:.2f} daN"
+                if qp else f"{fw_front_i:.2f} daN"
+            )
+            fw_lat_formula = it.get("fw_lat_formula") or (
+                f"{qty} * {cf_lat:g} * {_fmt_area(a_lat)} * {qp:.2f} = {fw_lat_i:.2f} daN"
+                if qp else f"{fw_lat_i:.2f} daN"
+            )
+
+            raw_ref = it.get("catalog_reference") or it.get("reference") or it.get("name") or "TD"
+            items.append({
+                "index": it.get("index", idx),
+                "name": it.get("name") or raw_ref,
+                "catalog_reference": raw_ref,
+                "qty": qty,
+                "h_mm": h_mm,
+                "w_mm": w_mm,
+                "d_mm": d_mm,
+                "dimensions_str": dims_str,
+                "weight_kg": weight_kg,
+                "weight_unit_kg": f"{weight_kg:g}" if weight_kg else "N/A",
+                "weight_total_kg": weight_total,
+                "cf_front": cf_front,
+                "cf_lat": cf_lat,
+                "a_front": a_front,
+                "a_lat": a_lat,
+                "fw_front": fw_front_i,
+                "fw_lat": fw_lat_i,
+                "pe_dan": weight_total,
+                "fw_front_formula": fw_front_formula,
+                "fw_lat_formula": fw_lat_formula,
+            })
+            tot_qty += qty
+            tot_weight += weight_total
+            tot_fw_front += fw_front_i
+            tot_fw_lat += fw_lat_i
+            f_front_parts.append(f"{fw_front_i:.2f}")
+            f_lat_parts.append(f"{fw_lat_i:.2f}")
+
+        totals = dict(totals) if isinstance(totals, dict) else {}
+        totals.setdefault("count", len(items))
+        totals.setdefault("qty_total", tot_qty)
+        totals.setdefault("weight_total_kg", round(tot_weight, 2))
+        if totals.get("pe_dan") is None:
+            totals["pe_dan"] = wind.get("pe_dan") if wind.get("pe_dan") is not None else totals.get("weight_total_kg", round(tot_weight, 2))
+        if totals.get("fw_front") is None:
+            totals["fw_front"] = (
+                wind.get("fw_front")
+                if wind.get("fw_front") is not None
+                else (wind.get("fw_front_total_dan") if wind.get("fw_front_total_dan") is not None else round(tot_fw_front, 2))
+            )
+        if totals.get("fw_lat") is None:
+            totals["fw_lat"] = (
+                wind.get("fw_lat")
+                if wind.get("fw_lat") is not None
+                else (wind.get("fw_lat_total_dan") if wind.get("fw_lat_total_dan") is not None else round(tot_fw_lat, 2))
+            )
+        totals.setdefault(
+            "fw_front_formula",
+            " + ".join(f_front_parts) + f" = {round(tot_fw_front, 2):.2f} daN"
+            if len(f_front_parts) > 1
+            else (f"{round(tot_fw_front, 2):.2f} daN" if f_front_parts else "0.00 daN"),
+        )
+        totals.setdefault(
+            "fw_lat_formula",
+            " + ".join(f_lat_parts) + f" = {round(tot_fw_lat, 2):.2f} daN"
+            if len(f_lat_parts) > 1
+            else (f"{round(tot_fw_lat, 2):.2f} daN" if f_lat_parts else "0.00 daN"),
+        )
+
+    if not items:
+        raw_in_items = td_in.get("items") or []
+        if not raw_in_items and td_in.get("enabled"):
+            raw_in_items = [td_in]
+
+        if raw_in_items:
+            built_items = []
+            tot_qty = 0
+            tot_weight = 0.0
+            tot_fw_front = 0.0
+            tot_fw_lat = 0.0
+            f_front_parts = []
+            f_lat_parts = []
+
+            for idx, it in enumerate(raw_in_items, start=1):
+                if not isinstance(it, dict):
+                    continue
+                ref_raw = it.get("reference") or it.get("name") or ""
+                cat = _lookup_td_catalogue_entry(ref_raw)
+                display_name = cat.get("name") or cat.get("reference") or ref_raw or "TD"
+                catalog_ref = cat.get("reference") or cat.get("name") or ref_raw or "TD"
+                qty = int(it.get("quantity") or it.get("qty") or 1)
+                h_mm = float(it.get("h_mm") or it.get("hauteur_mm") or 0.0)
+                w_mm = float(it.get("w_mm") or it.get("largeur_mm") or 0.0)
+                d_mm = float(it.get("d_mm") or it.get("epaisseur_mm") or it.get("t_mm") or 0.0)
+                dims_src = it.get("dimensions") or cat.get("dimensions")
+                if not (h_mm and w_mm and d_mm) and dims_src:
+                    parsed = _parse_envelope_dims_m(dims_src)
+                    if parsed:
+                        h_mm, w_mm, d_mm = round(parsed[0] * 1000, 1), round(parsed[1] * 1000, 1), round(parsed[2] * 1000, 1)
+                dims_str = (
+                    f"{h_mm:g} x {w_mm:g} x {d_mm:g}"
+                    if (h_mm or w_mm or d_mm)
+                    else (str(dims_src) if dims_src else "N/A")
+                )
+                weight_kg = float(it.get("weight_kg") or it.get("poids_kg") or cat.get("weight") or 0.0)
+                weight_total = round(qty * weight_kg, 2)
+                cf_front = float(it.get("cf_front") if it.get("cf_front") is not None else TD_CF_FRONT)
+                cf_lat = float(it.get("cf_lat") if it.get("cf_lat") is not None else TD_CF_LAT)
+                a_front = float(
+                    it.get("a_front")
+                    if it.get("a_front") is not None
+                    else (round((h_mm * w_mm) / 1e6, 4) if (h_mm and w_mm) else 0.0)
+                )
+                a_lat = float(
+                    it.get("a_lat")
+                    if it.get("a_lat") is not None
+                    else (round((h_mm * d_mm) / 1e6, 4) if (h_mm and d_mm) else 0.0)
+                )
+                fw_front_i = round(qty * cf_front * a_front * qp, 2) if qp else 0.0
+                fw_lat_i = round(qty * cf_lat * a_lat * qp, 2) if qp else 0.0
+
+                built_items.append({
+                    "index": idx,
+                    "name": display_name,
+                    "catalog_reference": catalog_ref,
+                    "qty": qty,
+                    "h_mm": h_mm,
+                    "w_mm": w_mm,
+                    "d_mm": d_mm,
+                    "dimensions_str": dims_str,
+                    "weight_kg": weight_kg,
+                    "weight_unit_kg": f"{weight_kg:g}" if weight_kg else "N/A",
+                    "weight_total_kg": weight_total,
+                    "cf_front": cf_front,
+                    "cf_lat": cf_lat,
+                    "a_front": a_front,
+                    "a_lat": a_lat,
+                    "fw_front": fw_front_i,
+                    "fw_lat": fw_lat_i,
+                    "pe_dan": weight_total,
+                    "fw_front_formula": (
+                        f"{qty} * {cf_front:g} * {_fmt_area(a_front)} * {qp:.2f} = {fw_front_i:.2f} daN"
+                        if qp else f"{fw_front_i:.2f} daN"
+                    ),
+                    "fw_lat_formula": (
+                        f"{qty} * {cf_lat:g} * {_fmt_area(a_lat)} * {qp:.2f} = {fw_lat_i:.2f} daN"
+                        if qp else f"{fw_lat_i:.2f} daN"
+                    ),
+                })
+                tot_qty += qty
+                tot_weight += weight_total
+                tot_fw_front += fw_front_i
+                tot_fw_lat += fw_lat_i
+                f_front_parts.append(f"{fw_front_i:.2f}")
+                f_lat_parts.append(f"{fw_lat_i:.2f}")
+
+            items = built_items
+            totals = {
+                "count": len(built_items),
+                "qty_total": tot_qty,
+                "fw_front": round(tot_fw_front, 2),
+                "fw_lat": round(tot_fw_lat, 2),
+                "pe_dan": round(tot_weight, 2),
+                "weight_total_kg": round(tot_weight, 2),
+                "fw_front_formula": (
+                    " + ".join(f_front_parts) + f" = {round(tot_fw_front, 2):.2f} daN"
+                    if len(f_front_parts) > 1
+                    else (f"{round(tot_fw_front, 2):.2f} daN" if f_front_parts else "0.00 daN")
+                ),
+                "fw_lat_formula": (
+                    " + ".join(f_lat_parts) + f" = {round(tot_fw_lat, 2):.2f} daN"
+                    if len(f_lat_parts) > 1
+                    else (f"{round(tot_fw_lat, 2):.2f} daN" if f_lat_parts else "0.00 daN")
+                ),
+            }
+
+    if not items:
+        items = [{
+            "index": 1,
+            "name": "TD",
+            "catalog_reference": "TD",
+            "qty": 1,
+            "h_mm": 0.0,
+            "w_mm": 0.0,
+            "d_mm": 0.0,
+            "dimensions_str": "N/A",
+            "weight_kg": 0.0,
+            "weight_unit_kg": "N/A",
+            "weight_total_kg": 0.0,
+            "cf_front": TD_CF_FRONT,
+            "cf_lat": TD_CF_LAT,
+            "a_front": 0.0,
+            "a_lat": 0.0,
+            "fw_front": 0.0,
+            "fw_lat": 0.0,
+            "pe_dan": 0.0,
+            "fw_front_formula": "N/A",
+            "fw_lat_formula": "N/A",
+        }]
+        totals = {
+            "count": 1,
+            "qty_total": 1,
+            "fw_front": 0.0,
+            "fw_lat": 0.0,
+            "pe_dan": 0.0,
+            "weight_total_kg": 0.0,
+            "fw_front_formula": "N/A",
+            "fw_lat_formula": "N/A",
+        }
+
+    mast_sec = structure.get("mast_section") or TD_DEFAULT_MAST_SECTION
+    plot_sec = None if is_sans_plot else (structure.get("plot_section") or TD_DEFAULT_PLOT_SECTION)
+    raw_h_mat = (
+        structure.get("hauteur_mat_m")
+        if structure.get("hauteur_mat_m") is not None
+        else td_in.get("hauteur_mat_m")
+    )
+    try:
+        h_mat = float(raw_h_mat) if raw_h_mat is not None else TD_DEFAULT_MAST_HEIGHT_M
+    except (ValueError, TypeError):
+        h_mat = TD_DEFAULT_MAST_HEIGHT_M
+    raw_h_plot = (
+        structure.get("plot_h_m")
+        if structure.get("plot_h_m") is not None
+        else structure.get("hauteur_plot_m")
+    )
+    try:
+        h_plot = 0.0 if is_sans_plot else (float(raw_h_plot) if raw_h_plot is not None else TD_DEFAULT_PLOT_HEIGHT_M)
+    except (ValueError, TypeError):
+        h_plot = 0.0 if is_sans_plot else TD_DEFAULT_PLOT_HEIGHT_M
+
+    has_echelle = resolve_support_has_echelle(
+        input_data,
+        result_data,
+        kind="td",
+        is_sans_plot=is_sans_plot,
+        hauteur_mat_m=h_mat,
+    )
+
+    if not has_worker_totals:
+        totals = dict(totals)
+
+    qty_total = totals.get("qty_total", sum(it.get("qty", 1) for it in items))
+    return {
+        "is_td": True,
+        "is_sans_plot": is_sans_plot,
+        "has_echelle": has_echelle,
+        "items": items,
+        "totals": totals,
+        "wind": wind,
+        "structure": structure,
+        "mast_section": mast_sec,
+        "plot_section": plot_sec,
+        "hauteur_mat_m": h_mat,
+        "hauteur_plot_m": h_plot,
+        "extremes": td_sub.get("extremes") or result_data.get("extremes") or {},
+        "qty_total": qty_total,
+        "is_multi": len(items) > 1 or qty_total > 1,
+    }
+
+

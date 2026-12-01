@@ -102,6 +102,10 @@ class CalculationJob(models.Model):
         ("lovage_sans_plot", "Boîtier de Lovage Sans Plot"),
         ("antenna_with_lovage", "Antenne + Boîtier de Lovage"),
         ("antenna_with_lovage_sans_plot", "Antenne + Boîtier de Lovage Sans Plot"),
+        ("td", "TD"),
+        ("td_sans_plot", "TD Sans Plot"),
+        ("antenna_with_td", "Antenne + TD"),
+        ("antenna_with_td_sans_plot", "Antenne + TD Sans Plot"),
         ("parabole", "Parabole"),
         ("coffret", "Coffret"),
     ]

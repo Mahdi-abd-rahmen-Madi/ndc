@@ -52,6 +52,17 @@ def extract_lovage_docx_context(job) -> dict:
     return extract_lovage_ndc_context(res, input_data=inp)
 
 
+def extract_td_docx_context(job) -> dict:
+    """
+    Extracts TD data, wind parameters, support geometry and reactions from job.result_data
+    using the canonical geodata extractor (single source of truth).
+    """
+    from geodata.ndc_generator import extract_td_ndc_context
+    res = parse_json_dict(getattr(job, 'result_data', None))
+    inp = parse_json_dict(getattr(job, 'input_data', None))
+    return extract_td_ndc_context(res, input_data=inp)
+
+
 _DOCX_EQUIPMENT_DEFAULTS = {
     "rrh": {
         "label": "RRH",
@@ -105,6 +116,16 @@ _DOCX_EQUIPMENT_DEFAULTS = {
             ("lovage_mdea", False): os.path.join("templates", "lovage", "boitier_lovage+MDEA_avec_plot.docx"),
             ("lovage_mdea", True): os.path.join("templates", "lovage", "boitier_lovage+MDEA_sans_plot.docx"),
         },
+    },
+    "td": {
+        "label": "TD",
+        "depth_key": "d_mm",
+        "mast_section": "TRON 88x3.2",
+        "plot_section": "TCAR 150x5",
+        "terrain_type": "IIIa",
+        "vb0": 24.0,
+        "qp_dan": 45.0,
+        "template_rel": os.path.join("templates", "TD", "td_update.docx"),
     },
 }
 
@@ -459,9 +480,9 @@ def validate_calculation_artifacts(job, files=None) -> list:
         not calc_type.startswith('antenna')
         and not _has_active_antenna_input(input_data)
         and (
-            calc_type in ('rrh', 'rrh_sans_plot', 'rru', 'rru_sans_plot', 'fh', 'fh_sans_plot', 'lovage', 'lovage_sans_plot')
+            calc_type in ('rrh', 'rrh_sans_plot', 'rru', 'rru_sans_plot', 'fh', 'fh_sans_plot', 'lovage', 'lovage_sans_plot', 'td', 'td_sans_plot')
             or '_and_' in calc_type
-            or bool(input_data.get('is_rrh') or input_data.get('is_rru') or input_data.get('is_fh') or input_data.get('is_lovage'))
+            or bool(input_data.get('is_rrh') or input_data.get('is_rru') or input_data.get('is_fh') or input_data.get('is_lovage') or input_data.get('is_td'))
         )
     )
     is_pure_fh = calc_type in ('fh', 'fh_sans_plot') and not _has_active_antenna_input(input_data)
@@ -771,6 +792,67 @@ def validate_calculation_artifacts(job, files=None) -> list:
             if not has_lovage_ass:
                 missing.append("Note d'assemblage Robot Boîtiers de lovage")
 
+    # 6. TD Verification (Zone Technique - independent block)
+    from utils.domain_constants import OPERATORS_WITHOUT_TD, normalize_operator
+    op_td_check = normalize_operator(input_data.get('operateur') or input_data.get('operator'), fallback_site=input_data.get('site'))
+    td_in = input_data.get('td_equipment') or {}
+    has_td = op_td_check not in OPERATORS_WITHOUT_TD and (
+        'td' in calc_type.split('_')
+        or 'td' in active_eqs
+        or (isinstance(td_in, dict) and bool(td_in.get('enabled')))
+        or bool(result_data.get('has_td'))
+        or bool(input_data.get('is_td'))
+    )
+    if has_td:
+        from geodata.ndc_generator import find_job_td_rtf_paths
+        td_paths = find_job_td_rtf_paths(job)
+        td_files = result_data.get('td_files') if isinstance(result_data.get('td_files'), dict) else {}
+
+        has_td_3d = bool(
+            files.get('td_screenshot')
+            or (td_files.get('td_screenshot') and os.path.exists(td_files['td_screenshot']))
+            or os.path.exists(os.path.join(settings.MEDIA_ROOT, 'screenshots_td', f'job_{job.id}_td_3d_view.jpg'))
+        )
+        if not has_td_3d:
+            missing.append("Capture 3D modélisation TD")
+
+        has_td_verif = bool(
+            files.get('td_verification_screenshot')
+            or (td_files.get('td_verification_screenshot') and os.path.exists(td_files['td_verification_screenshot']))
+            or os.path.exists(os.path.join(settings.MEDIA_ROOT, 'verif_td', f'job_{job.id}_td_verification.jpg'))
+        )
+        if not has_td_verif:
+            missing.append("Capture de vérification Robot TD")
+
+        has_td_mat = bool(
+            td_paths.get('note_mat')
+            or td_paths.get('note_de_calcul')
+            or files.get('note_de_calcul_td')
+            or files.get('td_note_de_calcul')
+            or files.get('td_note_mat')
+        )
+        if not has_td_mat:
+            missing.append("Note de calcul RTF du mât TD")
+
+        has_td_charges = bool(
+            files.get('td_tableau_charges')
+            or files.get('td_loads_table')
+            or (td_files.get('td_tableau_charges') and os.path.exists(td_files['td_tableau_charges']))
+            or os.path.exists(os.path.join(settings.MEDIA_ROOT, 'charges_td', f'job_{job.id}_td_tableau_charges.png'))
+        )
+        if not has_td_charges:
+            missing.append("Tableau des charges TD")
+
+        is_td_sans_plot = resolve_sans_plot(input_data, result_data, calc_type=calc_type, kind="td")
+        if not is_td_sans_plot:
+            has_td_ass = bool(
+                td_paths.get('assemblage_note')
+                or files.get('td_assemblage_note')
+                or os.path.exists(os.path.join(settings.MEDIA_ROOT, 'notes_td', f'job_{job.id}_td_assemblage_note.rtf'))
+            )
+            if not has_td_ass:
+                missing.append("Note d'assemblage Robot TD")
+
     return missing
 
 
@@ -801,10 +883,16 @@ def assemble_ndc_document(calculation_id):
         isinstance(inp_d.get(k), dict) and any(inp_d[k].get(f) for f in ("model", "hauteur_mm", "largeur_mm", "poids_kg"))
         for k in ("antenna_4g", "antenna_5g")
     )
-    if not has_ant and any(k in calc_type_low for k in ("rrh", "rru", "fh", "lovage")):
+    if not has_ant and any(k in calc_type_low.split("_") for k in ("rrh", "rru", "fh", "lovage", "td")):
         primary_kind = (
-            "rrh" if "rrh" in calc_type_low
-            else ("rru" if "rru" in calc_type_low else ("fh" if "fh" in calc_type_low else "lovage"))
+            "rrh" if "rrh" in calc_type_low.split("_")
+            else (
+                "rru" if "rru" in calc_type_low.split("_")
+                else (
+                    "fh" if "fh" in calc_type_low.split("_")
+                    else ("lovage" if "lovage" in calc_type_low.split("_") else "td")
+                )
+            )
         )
         _assemble_equipment_doc(job, kind=primary_kind)
     else:
@@ -862,6 +950,8 @@ def _assemble_equipment_doc(job, kind: str = "rrh"):
         ctx = extract_fh_docx_context(job)
     elif kind == "lovage":
         ctx = extract_lovage_docx_context(job)
+    elif kind == "td":
+        ctx = extract_td_docx_context(job)
     else:
         ctx = extract_ndc_context(job)
 

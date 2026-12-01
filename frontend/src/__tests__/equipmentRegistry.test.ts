@@ -282,11 +282,16 @@ describe('equipmentRegistry', () => {
     assert.equal(fhPayload.structure_fh?.hauteur_mat_m, 2.50);
   });
 
-  it('enforces FH sans_plot from Type d\'ancrage and automatic height-only echelle (<2m sans, >=2m avec)', () => {
-    // Boundary checks on resolveSupportEchelle
-    assert.equal(resolveSupportEchelle(1.95, 1.50), "Pas d'échelle");
-    assert.equal(resolveSupportEchelle(2.0, 1.50), 'Echelle');
-    assert.equal(resolveSupportEchelle(2.05, 1.50), 'Echelle');
+  it('enforces FH sans_plot from Type d\'ancrage and automatic height-only echelle (<2m sans, >=2m avec) for FH only', () => {
+    // Boundary checks on resolveSupportEchelle (FH applies >= 2.0m rule; all other kinds always Pas d'échelle)
+    assert.equal(resolveSupportEchelle(1.95, 1.70, 'fh'), "Pas d'échelle");
+    assert.equal(resolveSupportEchelle(2.0, 1.70, 'fh'), 'Echelle');
+    assert.equal(resolveSupportEchelle(2.05, 1.70, 'fh'), 'Echelle');
+    assert.equal(resolveSupportEchelle(2.5, 1.50, 'rrh'), "Pas d'échelle");
+    assert.equal(resolveSupportEchelle(2.5, 1.50, 'rru'), "Pas d'échelle");
+    assert.equal(resolveSupportEchelle(2.5, 1.50, 'lovage'), "Pas d'échelle");
+    assert.equal(resolveSupportEchelle(2.5, 2.0, 'td'), "Pas d'échelle");
+    assert.equal(resolveSupportEchelle(2.5, 1.50, 'tgbt'), "Pas d'échelle");
 
     // 1. Dallettes (sans plot) with 2.50m mast => sans_plot=true, echelle ALWAYS 'Echelle' (>= 2.0m)
     const sansPlotSector = {
@@ -446,11 +451,11 @@ describe('equipmentRegistry', () => {
     assert.equal(payloadSans.boitier_lovage.sans_plot, true);
     assert.equal(payloadSans.boitier_lovage.with_plot, false);
     assert.equal(payloadSans.boitier_lovage.hauteur_mat_m, 2.0);
-    assert.equal(payloadSans.boitier_lovage.echelle, 'Echelle');
+    assert.equal(payloadSans.boitier_lovage.echelle, "Pas d'échelle");
     assert.equal(payloadSans.structure_lovage?.plot_section, null);
     assert.equal(payloadSans.structure_lovage?.hauteur_plot_m, 0.0);
 
-    // Lovage < 2.0m is sans echelle even with plot; >= 2.0m is always Echelle regardless of manual field
+    // Lovage is ALWAYS sans echelle regardless of mast height or manual field (only FH has 2m+ echelle)
     const ztShort = {
       ...ztAvec,
       boitierLovageHauteurMatM: 1.95,
@@ -471,7 +476,7 @@ describe('equipmentRegistry', () => {
     const ztTall = {
       ...ztAvec,
       boitierLovageHauteurMatM: 2.2,
-      boitierLovageEchelle: "Pas d'échelle",
+      boitierLovageEchelle: 'Echelle',
     };
     const payloadTallLovage = buildSectorEquipmentPayload({
       sector: defaultSectorData(1),
@@ -483,16 +488,16 @@ describe('equipmentRegistry', () => {
       resolveRrh: (ref) => ref,
       resolveBaieItems: () => [],
     });
-    assert.equal(payloadTallLovage.boitier_lovage.echelle, 'Echelle');
+    assert.equal(payloadTallLovage.boitier_lovage.echelle, "Pas d'échelle");
 
-    // RRH & RRU derive sans_plot from foundationType and echelle strictly from hauteur_mat_m (<2m vs >=2m)
+    // RRH & RRU derive sans_plot from foundationType and NEVER apply 2m+ echelle (always Pas d'échelle)
     const rrhWithPlotSector = {
       ...defaultSectorData(1),
       hasRrhEquipment: true,
       rrhItems: [{ id: '1', reference: 'AHHB', quantity: 1 }],
       rrhFoundationType: 'beton' as const,
       rrhHauteurMatM: 2.5,
-      rrhEchelle: "Pas d'échelle",
+      rrhEchelle: 'Echelle',
     };
     const rrhPayload = buildSectorEquipmentPayload({
       sector: rrhWithPlotSector,
@@ -506,7 +511,7 @@ describe('equipmentRegistry', () => {
     });
     assert.equal(rrhPayload.rrh_equipment.sans_plot, false);
     assert.equal(rrhPayload.rrh_equipment.with_plot, true);
-    assert.equal(rrhPayload.rrh_equipment.echelle, 'Echelle');
+    assert.equal(rrhPayload.rrh_equipment.echelle, "Pas d'échelle");
 
     const rruSansPlotSector = {
       ...defaultSectorData(1),
@@ -514,7 +519,7 @@ describe('equipmentRegistry', () => {
       rruItems: [{ id: '1', reference: 'Radio 4486', quantity: 1 }],
       rruFoundationType: 'dallettes' as const,
       rruHauteurMatM: 2.5,
-      rruEchelle: "Pas d'échelle",
+      rruEchelle: 'Echelle',
     };
     const rruPayload = buildSectorEquipmentPayload({
       sector: rruSansPlotSector,
@@ -528,9 +533,9 @@ describe('equipmentRegistry', () => {
     });
     assert.equal(rruPayload.rru_equipment.sans_plot, true);
     assert.equal(rruPayload.rru_equipment.with_plot, false);
-    assert.equal(rruPayload.rru_equipment.echelle, 'Echelle');
+    assert.equal(rruPayload.rru_equipment.echelle, "Pas d'échelle");
 
-    // TGBT (Bouygues) & TD (Free) derive sans_plot from Type d'ancrage and echelle strictly from height
+    // TGBT (Bouygues) & TD (Free) derive sans_plot from Type d'ancrage and NEVER apply 2m+ echelle
     const tgbtPayload = buildSectorEquipmentPayload({
       sector: defaultSectorData(1),
       zoneTechnique: {
@@ -540,7 +545,7 @@ describe('equipmentRegistry', () => {
         tgbtEmplacement: 'integre_mat',
         tgbtFoundationType: 'metallique',
         tgbtHauteurMatM: 2.0,
-        tgbtEchelle: "Pas d'échelle",
+        tgbtEchelle: 'Echelle',
       },
       operator: 'bouygues',
       config: null,
@@ -553,7 +558,7 @@ describe('equipmentRegistry', () => {
     assert.equal(tgbtPayload.tgbt_equipment.sans_plot, false);
     assert.equal(tgbtPayload.tgbt_equipment.with_plot, true);
     assert.equal(tgbtPayload.tgbt_equipment.hauteur_mat_m, 2.0);
-    assert.equal(tgbtPayload.tgbt_equipment.echelle, 'Echelle');
+    assert.equal(tgbtPayload.tgbt_equipment.echelle, "Pas d'échelle");
 
     const tdPayload = buildSectorEquipmentPayload({
       sector: defaultSectorData(1),
@@ -586,7 +591,7 @@ describe('equipmentRegistry', () => {
         tdReference: 'td_5g',
         tdFoundationType: 'dallettes',
         tdHauteurMatM: 2.5,
-        tdEchelle: "Pas d'échelle",
+        tdEchelle: 'Echelle',
       },
       operator: 'free',
       config: null,
@@ -597,7 +602,7 @@ describe('equipmentRegistry', () => {
     });
     assert.equal(tdDallettesPayload.td_equipment.sans_plot, true);
     assert.equal(tdDallettesPayload.td_equipment.with_plot, false);
-    assert.equal(tdDallettesPayload.td_equipment.echelle, 'Echelle');
+    assert.equal(tdDallettesPayload.td_equipment.echelle, "Pas d'échelle");
   });
 
   it('serializes co-mounted GPS and Convertisseur MDEA on boitier_lovage mast respecting operator gating', () => {

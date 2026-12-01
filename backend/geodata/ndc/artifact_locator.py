@@ -80,8 +80,9 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
     is_rru = (kind == 'rru')
     is_fh = (kind == 'fh')
     is_lovage = (kind == 'lovage')
+    is_td = (kind == 'td')
     res = {'note_mat': None, 'note_plot': None, 'assemblage_note': None}
-    if is_rru or is_fh or is_lovage:
+    if is_rru or is_fh or is_lovage or is_td:
         res['note_de_calcul'] = None
     if not job:
         return res
@@ -89,11 +90,13 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
     res_data = getattr(job, 'result_data', None)
     if not isinstance(res_data, dict):
         res_data = {}
-    if not is_rru and not is_fh and not is_lovage and res_data.get('has_rrh') is False:
+    if not is_rru and not is_fh and not is_lovage and not is_td and res_data.get('has_rrh') is False:
         return res
     if is_fh and res_data.get('has_fh') is False:
         return res
     if is_lovage and res_data.get('has_lovage') is False:
+        return res
+    if is_td and res_data.get('has_td') is False:
         return res
 
     sub = res_data.get(kind) if isinstance(res_data.get(kind), dict) else {}
@@ -118,8 +121,11 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
             elif is_lovage:
                 if ('_lovage_' in name_low or 'notes_lovage' in path_low) and os.path.exists(path_val):
                     return path_val
+            elif is_td:
+                if ('_td_' in name_low or 'notes_td' in path_low) and os.path.exists(path_val):
+                    return path_val
             else:
-                if '_rru_' not in name_low and '_rru_' not in path_low and '_fh_' not in name_low and '_lovage_' not in name_low and os.path.exists(path_val):
+                if '_rru_' not in name_low and '_rru_' not in path_low and '_fh_' not in name_low and '_lovage_' not in name_low and '_td_' not in name_low and os.path.exists(path_val):
                     return path_val
         except Exception:
             pass
@@ -129,7 +135,7 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
     if is_fh:
         mat_cands.append(_job_field_path('fh_note_mat'))
         mat_cands.append(_job_field_path('note_de_calcul_fh'))
-    elif not is_rru and not is_lovage:
+    elif not is_rru and not is_lovage and not is_td:
         mat_cands.append(_job_field_path('note_mat'))
         mat_cands.append(_job_field_path('note_de_calcul_rrh'))
     mat_cands.extend([
@@ -151,16 +157,16 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
         os.path.join(settings.MEDIA_ROOT, 'notes_de_calcul', f'job_{job.id}_{kind}_note_mat.rtf'),
         os.path.join(settings.MEDIA_ROOT, 'notes_de_calcul', f'job_{job.id}_{kind}_note_de_calcul.rtf'),
     ])
-    if not is_fh and not is_lovage:
+    if not is_fh and not is_lovage and not is_td:
         mat_cands.append(os.path.join(settings.MEDIA_ROOT, 'notes_rrh', f'job_{job.id}_{kind}_note_mat.rtf'))
-    if is_rru or is_lovage:
+    if is_rru or is_lovage or is_td:
         mat_cands.append(_job_field_path('note_mat'))
     res['note_mat'] = _first_existing_file(mat_cands)
 
     plot_cands = []
     if is_fh:
         plot_cands.append(_job_field_path('fh_note_plot'))
-    elif not is_rru and not is_lovage:
+    elif not is_rru and not is_lovage and not is_td:
         plot_cands.append(_job_field_path('note_plot'))
     plot_cands.extend([
         eq_files.get('note_plot'),
@@ -171,16 +177,16 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
         f"{ws_dir}/job_{job.id}_{kind}_note_plot.rtf",
         os.path.join(settings.MEDIA_ROOT, 'notes_de_calcul', f'job_{job.id}_{kind}_note_plot.rtf'),
     ])
-    if not is_fh and not is_lovage:
+    if not is_fh and not is_lovage and not is_td:
         plot_cands.append(os.path.join(settings.MEDIA_ROOT, 'notes_rrh', f'job_{job.id}_{kind}_note_plot.rtf'))
-    if is_rru or is_lovage:
+    if is_rru or is_lovage or is_td:
         plot_cands.append(_job_field_path('note_plot'))
     res['note_plot'] = _first_existing_file(plot_cands)
 
     ass_cands = []
     if is_fh:
         ass_cands.append(_job_field_path('fh_assemblage_note'))
-    elif not is_rru and not is_lovage:
+    elif not is_rru and not is_lovage and not is_td:
         ass_cands.append(_job_field_path('rrh_assemblage_note'))
     ass_cands.extend([
         eq_files.get('assemblage_note'),
@@ -191,13 +197,13 @@ def find_job_equipment_rtf_paths(job, kind: str = 'rrh'):
         f"{ws_dir}/job_{job.id}_{kind}_assemblage_note.rtf",
         os.path.join(settings.MEDIA_ROOT, 'assemblages', f'job_{job.id}_{kind}_assemblage_note.rtf'),
     ])
-    if not is_fh and not is_lovage:
+    if not is_fh and not is_lovage and not is_td:
         ass_cands.append(os.path.join(settings.MEDIA_ROOT, 'notes_rrh', f'job_{job.id}_{kind}_assemblage_note.rtf'))
-    if is_rru or is_lovage:
+    if is_rru or is_lovage or is_td:
         ass_cands.append(_job_field_path('rrh_assemblage_note'))
     res['assemblage_note'] = _first_existing_file(ass_cands)
 
-    if is_rru or is_fh or is_lovage:
+    if is_rru or is_fh or is_lovage or is_td:
         ndc_field = 'note_de_calcul_fh' if is_fh else 'note_de_calcul'
         res['note_de_calcul'] = _first_existing_file([
             _job_field_path(ndc_field) if is_fh else None,
@@ -236,6 +242,11 @@ def find_job_fh_rtf_paths(job):
 def find_job_lovage_rtf_paths(job):
     """Strictly find the Boîtier de lovage RTF/PDF files belonging to this job."""
     return find_job_equipment_rtf_paths(job, kind='lovage')
+
+
+def find_job_td_rtf_paths(job):
+    """Strictly find the TD RTF/PDF files belonging to this job."""
+    return find_job_equipment_rtf_paths(job, kind='td')
 
 
 def collect_site_ndc_rtf_specs(jobs):
@@ -393,6 +404,36 @@ def collect_site_ndc_rtf_specs(jobs):
                     specs.append({
                         'rtf_path': lovage_paths[field],
                         'convert_dir': os.path.join(settings.MEDIA_ROOT, 'notes_lovage'),
+                        'prefix': prefix,
+                        'is_assemblage': is_ass,
+                        'key': prefix,
+                    })
+
+        td_data = input_data.get('td_equipment') or {}
+        td_enabled = isinstance(td_data, dict) and td_data.get('enabled', False)
+        is_td_eligible = (
+            res_data.get('has_td') is not False
+            and (
+                td_enabled
+                or res_data.get('has_td') is True
+                or 'td' in active_eqs
+                or bool(res_data.get('td_items'))
+                or bool(input_data.get('is_td'))
+                or 'td' in calc_type.split('_')
+            )
+        )
+        if is_td_eligible:
+            td_paths = find_job_td_rtf_paths(first_job)
+            for key_suffix, field, is_ass in [
+                ('td_note_mat', 'note_mat', False),
+                ('td_note_plot', 'note_plot', False),
+                ('td_assemblage', 'assemblage_note', True),
+            ]:
+                if td_paths.get(field):
+                    prefix = f"job_{first_job.id}_{key_suffix}"
+                    specs.append({
+                        'rtf_path': td_paths[field],
+                        'convert_dir': os.path.join(settings.MEDIA_ROOT, 'notes_td'),
                         'prefix': prefix,
                         'is_assemblage': is_ass,
                         'key': prefix,

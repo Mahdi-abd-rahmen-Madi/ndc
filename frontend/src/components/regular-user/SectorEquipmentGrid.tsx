@@ -113,7 +113,7 @@ export function SectorEquipmentGrid({
           hauteurMatM={sector.rrhHauteurMatM ?? 1.50}
           setHauteurMatM={(val) => syncUpdates({
             rrhHauteurMatM: val,
-            rrhEchelle: resolveSupportEchelle(val, 1.50),
+            rrhEchelle: "Pas d'échelle",
           })}
         />
       )}
@@ -150,7 +150,7 @@ export function SectorEquipmentGrid({
         hauteurMatM={sector.rruHauteurMatM ?? 1.50}
         setHauteurMatM={(val) => syncUpdates({
           rruHauteurMatM: val,
-          rruEchelle: resolveSupportEchelle(val, 1.50),
+          rruEchelle: "Pas d'échelle",
         })}
       />
 

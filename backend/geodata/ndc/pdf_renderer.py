@@ -35,14 +35,22 @@ from .artifact_locator import (
     find_job_rru_rtf_paths,
     find_job_fh_rtf_paths,
     find_job_lovage_rtf_paths,
+    find_job_td_rtf_paths,
 )
 from .equipment_context import (
+    TD_CF_FRONT,
+    TD_CF_LAT,
+    TD_DEFAULT_MAST_HEIGHT_M,
+    TD_DEFAULT_MAST_SECTION,
+    TD_DEFAULT_PLOT_HEIGHT_M,
+    TD_DEFAULT_PLOT_SECTION,
     clean_equipment_designation,
     clean_fh_designation,
     extract_rrh_ndc_context,
     extract_rru_ndc_context,
     extract_fh_ndc_context,
     extract_lovage_ndc_context,
+    extract_td_ndc_context,
 )
 from .image_cropper import (
     _crop_tableau_charges_image,
@@ -508,42 +516,6 @@ def generate_auxiliary_pdfs(job, start_page=1, preconverted_images=None):
 
     td_eq = input_data.get('td_equipment', {})
     operator = normalize_operator(input_data.get('operateur'), fallback_site=input_data.get('site'))
-    if td_eq.get('enabled') and operator not in OPERATORS_WITHOUT_TD:
-        is_td_sans_plot = bool(td_eq.get('sans_plot') is True or td_eq.get('with_plot') is False)
-        td_h_mat = td_eq.get('hauteur_mat_m') if td_eq.get('hauteur_mat_m') is not None else mast_height_m
-        td_h_plot = 0.0 if is_td_sans_plot else env.get('plot_height_m')
-        z_td = compute_wind_z(
-            env.get('building_height_m'),
-            td_h_mat,
-            h_plot=td_h_plot,
-            sans_plot=is_td_sans_plot,
-        )
-        td_has_echelle = resolve_support_has_echelle(
-            input_data,
-            None,
-            kind="td",
-            is_sans_plot=is_td_sans_plot,
-            hauteur_mat_m=td_h_mat if td_h_mat is not None else 1.70,
-        )
-        td_ctx = {
-            'eq_qty': 1,
-            'eq_dims': '[TD_DIMS]',
-            'eq_weight': '[TD_WEIGHT]',
-            'td_has_echelle': td_has_echelle,
-            'td_sans_plot': is_td_sans_plot,
-            'is_sans_plot': is_td_sans_plot,
-        }
-        if vb is not None and z_td > TERRAIN_Z0.get(terrain_type_str, TERRAIN_Z0['IIIa']):
-            td_wind = calculate_wind_params(terrain_type_str, z_td, float(vb))
-            td_ctx.update({
-                'kr_z': td_wind['kr'],
-                'cr_z': td_wind['cr_z'],
-                'vm_z': td_wind['vm'],
-                'iv_z': td_wind['iv_z'],
-                'qp_z': td_wind['qp_dan'],
-            })
-        generated_pdfs.append(_render_and_save('td', td_ctx))
-
     fh_eq = input_data.get('fh_equipment', {})
     rru_eq = input_data.get('rru_equipment', {})
     rrh_eq = input_data.get('rrh_equipment', {})
@@ -613,6 +585,20 @@ def generate_auxiliary_pdfs(job, start_page=1, preconverted_images=None):
     is_lovage_active = (
         res_data.get('has_lovage') is not False
         and ((isinstance(lovage_eq, dict) and lovage_eq.get('enabled')) or has_lovage_result or is_lovage_calc)
+    )
+
+    has_td_result = (
+        res_data.get('has_td') is True
+        or 'td' in active_eqs
+        or ('td' in res_data and isinstance(res_data['td'], dict))
+        or bool(res_data.get('td_items'))
+        or bool(res_data.get('td_totals'))
+    )
+    is_td_calc = bool(input_data.get('is_td') or 'td' in calc_type.split('_'))
+    is_td_active = (
+        operator not in OPERATORS_WITHOUT_TD
+        and res_data.get('has_td') is not False
+        and ((isinstance(td_eq, dict) and td_eq.get('enabled')) or has_td_result or is_td_calc)
     )
 
     def _get_or_convert_rtf_images(key_prefix, rtf_abs, convert_dir, is_assemblage=False):
@@ -1557,6 +1543,257 @@ def generate_auxiliary_pdfs(job, start_page=1, preconverted_images=None):
             'lovage_gps_item': gps_item,
             'lovage_mdea_item': mdea_item,
             'lovage_variant': lovage_variant,
+        }))
+
+    # 5. Check for TD (Zone Technique)
+    if is_td_active:
+        try:
+            qp_val = float(context.get('qp_z', 0))
+        except (ValueError, TypeError):
+            qp_val = 0.0
+
+        td_ctx = extract_td_ndc_context(res_data, input_data=input_data, qp_val=qp_val)
+        items = td_ctx['items']
+        totals = td_ctx['totals']
+        wind_p = td_ctx['wind']
+        is_multi = td_ctx['is_multi']
+        qty_total = td_ctx['qty_total']
+        is_td_sans_plot = td_ctx['is_sans_plot']
+
+        first_item = items[0] if items else {}
+        eq_dims = first_item.get('dimensions_str', 'N/A')
+        eq_weight = first_item.get('weight_unit_kg', 'N/A')
+        cf_front = first_item.get('cf_front', TD_CF_FRONT)
+        cf_lat = first_item.get('cf_lat', TD_CF_LAT)
+        fw_front = totals.get('fw_front', 0.0)
+        fw_lat = totals.get('fw_lat', 0.0)
+
+        worker_td = res_data.get('td', {}) if isinstance(res_data.get('td'), dict) else {}
+        extremes = td_ctx.get('extremes') or worker_td.get('extremes', {}) or res_data.get('extremes', {})
+        struct_p = td_ctx.get('structure') or get_support_structure_params(res_data, 'td')
+        is_standalone_td = bool(
+            (input_data.get('is_td') or 'td' in calc_type.split('_'))
+            and not input_data.get('antenna_4g')
+            and not input_data.get('antenna_5g')
+            and not is_rrh_active
+            and not is_rru_active
+            and not is_fh_active
+            and not is_lovage_active
+        )
+
+        td_mat_section = (
+            struct_p.get('mast_section')
+            or (structure_data.get('mast_section') if is_standalone_td else None)
+            or TD_DEFAULT_MAST_SECTION
+        )
+        td_mat_longueur_m = get_support_mast_height_m(
+            res_data,
+            'td',
+            fallback_h=(
+                struct_p.get('hauteur_mat_m')
+                if struct_p.get('hauteur_mat_m') is not None
+                else (
+                    structure_data.get('hauteur_mat_m')
+                    if is_standalone_td and structure_data.get('hauteur_mat_m') is not None
+                    else (
+                        td_eq.get('hauteur_mat_m')
+                        if isinstance(td_eq, dict) and td_eq.get('hauteur_mat_m') is not None
+                        else TD_DEFAULT_MAST_HEIGHT_M
+                    )
+                )
+            ),
+        )
+
+        if is_td_sans_plot:
+            td_plot_section = None
+            td_plot_longueur_m = 0.0
+        else:
+            td_plot_section = (
+                struct_p.get('plot_section')
+                or (structure_data.get('plot_section') if is_standalone_td else None)
+                or TD_DEFAULT_PLOT_SECTION
+            )
+            td_plot_longueur_m = (
+                struct_p.get('plot_h_m')
+                if struct_p.get('plot_h_m') is not None
+                else (
+                    structure_data.get('plot_h_m')
+                    if is_standalone_td and structure_data.get('plot_h_m') is not None
+                    else TD_DEFAULT_PLOT_HEIGHT_M
+                )
+            )
+
+        td_wind = _resolve_support_wind_params(
+            wind_p,
+            context,
+            env,
+            vb,
+            td_plot_longueur_m,
+            td_mat_longueur_m,
+            sans_plot=is_td_sans_plot,
+        )
+        td_qp_z = td_wind['qp_z']
+
+        if (not wind_p.get('qp_dan')) and td_qp_z and td_qp_z != '[qp]':
+            try:
+                td_qp_num = float(td_qp_z)
+                if td_qp_num > 0 and td_qp_num != qp_val:
+                    td_ctx = extract_td_ndc_context(res_data, input_data=input_data, qp_val=td_qp_num)
+                    items = td_ctx['items']
+                    totals = td_ctx['totals']
+                    first_item = items[0] if items else {}
+                    fw_front = totals.get('fw_front', fw_front)
+                    fw_lat = totals.get('fw_lat', fw_lat)
+            except (ValueError, TypeError):
+                pass
+
+        try:
+            td_mat_longueur = int(round(float(td_mat_longueur_m) * 1000))
+        except (ValueError, TypeError):
+            td_mat_longueur = 2000
+
+        m_diam, m_ep = parse_dimensions(td_mat_section)
+        try:
+            td_mat_diam = m_diam or (f"{float(struct_p.get('mast_d_m')) * 1000:g}" if struct_p.get('mast_d_m') else '88.9')
+        except (ValueError, TypeError):
+            td_mat_diam = '88.9'
+        if str(td_mat_diam).strip() == '88':
+            td_mat_diam = '88.9'
+
+        try:
+            td_mat_epaisseur = m_ep or (round(float(struct_p.get('mast_t_m')) * 1000, 1) if struct_p.get('mast_t_m') else '3.2')
+        except (ValueError, TypeError):
+            td_mat_epaisseur = '3.2'
+
+        td_cf_mat = struct_p.get('cf_mast') or wind_p.get('cf_mast') or 1.0
+        try:
+            m_diam_m = float(
+                struct_p.get('mast_d_m')
+                or (float(td_mat_diam) / 1000.0 if td_mat_diam and str(td_mat_diam).replace('.', '').isdigit() else 0.088)
+            )
+        except (ValueError, TypeError):
+            m_diam_m = 0.088
+
+        if wind_p.get('fw_mast') is not None:
+            fw_mat = wind_p.get('fw_mast')
+        else:
+            try:
+                fw_mat = round(1.0 * float(td_cf_mat) * m_diam_m * float(td_qp_z or context.get('qp_z', 0)), 2)
+            except (ValueError, TypeError):
+                fw_mat = '[Fw,Mat]'
+
+        td_files = res_data.get('td_files') if isinstance(res_data.get('td_files'), dict) else {}
+
+        td_screenshot_abs = _first_existing_file([
+            getattr(job.screenshot, 'path', None) if getattr(job, 'screenshot', None) and is_standalone_td else None,
+            td_files.get('td_screenshot'),
+            td_files.get('screenshot'),
+            res_data.get('td_screenshot_path'),
+            worker_td.get('screenshot_path'),
+            os.path.join(settings.MEDIA_ROOT, 'screenshots_td', f'job_{job.id}_td_3d_view.jpg') if job else None,
+            os.path.join(settings.MEDIA_ROOT, 'screenshots_td', f'job_{job.id}_td_3d_view.png') if job else None,
+            f"{ws_dir}/job_{job.id}_td_3d_view.jpg" if job else None,
+            f"{ws_dir}/job_{job.id}_td_3d_view.png" if job else None,
+        ])
+
+        td_tableau_charges_abs = _first_existing_file([
+            td_files.get('td_tableau_charges'),
+            td_files.get('tableau_charges'),
+            td_files.get('td_loads_table'),
+            res_data.get('td_tableau_charges_path'),
+            worker_td.get('tableau_charges_path'),
+            os.path.join(settings.MEDIA_ROOT, 'charges_td', f'job_{job.id}_td_tableau_charges.png') if job else None,
+            f"{ws_dir}/job_{job.id}_td_tableau_charges.png" if job else None,
+        ])
+        td_tableau_charges_abs = _crop_tableau_charges_image(td_tableau_charges_abs)
+
+        td_verification_screenshot_abs = _first_existing_file([
+            getattr(job.verification_screenshot, 'path', None) if getattr(job, 'verification_screenshot', None) and is_standalone_td else None,
+            td_files.get('td_verification_screenshot'),
+            td_files.get('verification_screenshot'),
+            res_data.get('td_verification_screenshot_path'),
+            worker_td.get('verification_screenshot_path'),
+            os.path.join(settings.MEDIA_ROOT, 'verif_td', f'job_{job.id}_td_verification.jpg') if job else None,
+            os.path.join(settings.MEDIA_ROOT, 'verif_td', f'job_{job.id}_td_verification.png') if job else None,
+            f"{ws_dir}/job_{job.id}_td_verification.jpg" if job else None,
+            f"{ws_dir}/job_{job.id}_td_verification.png" if job else None,
+        ])
+
+        td_paths = find_job_td_rtf_paths(job)
+        td_convert_dir = os.path.join(settings.MEDIA_ROOT, 'notes_td')
+        job_id_lbl = job.id if job else 'preview'
+        td_note_mat_images = _get_or_convert_rtf_images(f"job_{job_id_lbl}_td_note_mat", td_paths.get('note_mat'), td_convert_dir)
+        td_note_plot_images = [] if is_td_sans_plot else _get_or_convert_rtf_images(f"job_{job_id_lbl}_td_note_plot", td_paths.get('note_plot'), td_convert_dir)
+        td_assemblage_images = [] if is_td_sans_plot else _get_or_convert_rtf_images(f"job_{job_id_lbl}_td_assemblage", td_paths.get('assemblage_note'), td_convert_dir, is_assemblage=True)
+
+        if job and job.id != 'preview' and job.id != 'fast' and getattr(job, 'status', None) == 'COMPLETED':
+            missing_td = []
+            if not td_screenshot_abs or not os.path.exists(td_screenshot_abs):
+                missing_td.append("Capture 3D modélisation TD")
+            if not td_tableau_charges_abs or not os.path.exists(td_tableau_charges_abs):
+                missing_td.append("Tableau des charges TD")
+            if not td_verification_screenshot_abs or not os.path.exists(td_verification_screenshot_abs):
+                missing_td.append("Capture de vérification Robot TD")
+            if not td_note_mat_images:
+                missing_td.append("Note de calcul RTF du mât TD")
+            if not is_td_sans_plot and not td_assemblage_images:
+                missing_td.append("Note d'assemblage Robot TD")
+
+            if missing_td:
+                err_msg = f"Génération annexe TD bloquée pour le Job {job.id} : artéfacts obligatoires manquants ({', '.join(missing_td)})."
+                logger.error("[NDC HARDENING ERROR] %s", err_msg)
+                raise ValueError(err_msg)
+
+        td_has_echelle = resolve_support_has_echelle(
+            input_data,
+            res_data,
+            kind="td",
+            is_sans_plot=is_td_sans_plot,
+            hauteur_mat_m=td_mat_longueur_m,
+        )
+
+        generated_pdfs.append(_render_and_save('td', {
+            'region': td_wind['region'],
+            'terrain_type': td_wind['terrain_type'],
+            'building_height': td_wind['building_height'],
+            'vb_m_s': td_wind['vb_m_s'],
+            'cr_z': td_wind['cr_z'],
+            'vm_z': td_wind['vm_z'],
+            'iv_z': td_wind['iv_z'],
+            'kr_z': td_wind['kr_z'],
+            'qp_z': td_qp_z,
+            'eq_qty': qty_total,
+            'td_name': first_item.get('name', 'TD'),
+            'eq_dims': eq_dims,
+            'eq_weight': eq_weight,
+            'cf_front': cf_front,
+            'cf_lat': cf_lat,
+            'fw_front': fw_front,
+            'fw_lat': fw_lat,
+            'fw_mat': fw_mat,
+            'extremes': extremes,
+            'td_sans_plot': is_td_sans_plot,
+            'is_sans_plot': is_td_sans_plot,
+            'td_has_echelle': td_has_echelle,
+            'td_mat_section': td_mat_section,
+            'td_mat_diam': td_mat_diam,
+            'td_mat_epaisseur': td_mat_epaisseur,
+            'td_mat_longueur': td_mat_longueur,
+            'td_mat_longueur_m': td_mat_longueur_m,
+            'td_plot_section': td_plot_section,
+            'td_plot_longueur_m': td_plot_longueur_m,
+            'td_mat_diam_m': f"{m_diam_m:.3f}" if isinstance(m_diam_m, (int, float)) else "0.088",
+            'td_cf_mat': td_cf_mat,
+            'td_screenshot_abs': td_screenshot_abs,
+            'td_tableau_charges_abs': td_tableau_charges_abs,
+            'td_verification_screenshot_abs': td_verification_screenshot_abs,
+            'td_note_mat_images': td_note_mat_images,
+            'td_note_plot_images': td_note_plot_images,
+            'td_assemblage_images': td_assemblage_images,
+            'td_items': items,
+            'td_totals': totals,
+            'td_is_multi': is_multi,
+            'td_qty_total': qty_total,
         }))
 
     return generated_pdfs

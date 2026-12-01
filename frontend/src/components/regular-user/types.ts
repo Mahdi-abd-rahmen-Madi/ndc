@@ -353,7 +353,7 @@ export const defaultZoneTechniqueData: ZoneTechniqueData = {
   tdType: 'tetraphase',
   tdReference: '',
   tdFoundationType: 'dallettes',
-  tdHauteurMatM: 1.70,
+  tdHauteurMatM: 2.0,
   tdEchelle: "Pas d'échelle",
   hasTgbt: false,
   tgbtReference: '',
