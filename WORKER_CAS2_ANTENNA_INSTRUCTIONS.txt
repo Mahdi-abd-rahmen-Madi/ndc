@@ -303,15 +303,21 @@ Identical to Cas 1 and `cas2_template1.docx`:
 
 7. ARTIFACTS & `result_data` CONTRACT
 --------------------------------------------------------------------------------
-Keep the EXACT same upload keys and artifact filenames as Cas 1 (no new upload
-keys are required for Cas 2):
+Upload keys for primary antenna jobs (both Cas 1 and Cas 2):
   - `screenshot`               : 3D view of the Cas 2 model (`job_<id>_3d_view.jpg`)
+  - `tableau_charges`          : Robot "Tableau des valeurs de chargements"
+                                 capture (`job_<id>_tableau_charges.png`) — also
+                                 accepted as `antenna_tableau_charges`. Rendered
+                                 directly on page 4 under "Tableau des valeurs
+                                 de chargements" with the PP / PE / CH legend.
   - `verification_screenshot`  : ELU/ELS verification table (`job_<id>_verification.jpg`)
   - `note_de_calcul`           : Main mast RTF note
   - `assemblage_note`          : Mat/Plot assemblage RTF note
 
-Inside `result_data`, echo `structure_params` and `wind` so Django's PDF
-renderer uses the worker's exact calculated values as the single source of truth:
+Inside `result_data`, echo `structure_params` and `wind` (including `cf_*` and
+`fw_*` values) so Django's PDF renderer displays the worker's exact calculated
+wind forces (`Mat`, `Antenne 4G FwFrontal/FwLatéral`, `Antenne 5G FwFrontal/FwLatéral`)
+as the single source of truth:
 
 ```json
 {
@@ -336,17 +342,21 @@ renderer uses the worker's exact calculated values as the single source of truth
   },
   "wind": {
     "z_ref_m": 19.3,
-    "vb0": 24.0,
-    "kr": 0.21,
-    "cr": 0.96,
-    "vm": 23.04,
-    "iv": 0.22,
-    "qp_dan_m2": 84.12,
-    "fw_mast_dan_m": 11.69,
-    "fw_4g_front_dan": 117.77,
-    "fw_4g_lat_dan": 58.88,
-    "fw_5g_front_dan": 33.65,
-    "fw_5g_lat_dan": 14.81
+    "vb0": 22.0,
+    "kr": 0.16,
+    "cr": 1.32,
+    "vm": 29.04,
+    "iv": 0.12,
+    "qp_dan_m2": 95.04,
+    "fw_mast_dan_m": 13.21,
+    "cf_4g_front": 1.32,
+    "cf_4g_lat": 1.66,
+    "fw_4g_front_dan": 175.63,
+    "fw_4g_lat_dan": 110.44,
+    "cf_5g_front": 1.05,
+    "cf_5g_lat": 1.41,
+    "fw_5g_front_dan": 39.92,
+    "fw_5g_lat_dan": 23.61
   }
 }
 ```

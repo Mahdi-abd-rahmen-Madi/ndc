@@ -238,7 +238,16 @@ def generate_ndc_pdf(
     context['region_vent'] = region_name
     context['categorie_terrain'] = env.get('terrain_type') or '[CATEGORIE_TERRAIN]'
     context['hauteur_m'] = _strip_trailing_zero(env.get('building_height_m')) or '[HAUTEUR_M]'
-    context['plot_height_m'] = env.get('plot_height_m') or '[PLOT_HEIGHT_M]'
+    plot_h_val = env.get('plot_height_m')
+    if plot_h_val is None:
+        plot_h_val = effective_structure.get('hauteur_plot_m') or effective_structure.get('plot_h_m')
+    if plot_h_val is None and is_cas2:
+        plot_h_val = 0.3
+    context['plot_height_m'] = _strip_trailing_zero(plot_h_val) if plot_h_val is not None else '[PLOT_HEIGHT_M]'
+    try:
+        context['plot_height_mm'] = int(round(float(plot_h_val) * 1000)) if plot_h_val is not None else '[PLOT_HEIGHT_MM]'
+    except (ValueError, TypeError):
+        context['plot_height_mm'] = '[PLOT_HEIGHT_MM]'
     context['etancheite'] = env.get('etancheite') or '[ETANCHEITE]'
 
     dalle_m = env.get('dalle_thickness_m')
@@ -283,9 +292,58 @@ def generate_ndc_pdf(
     context['z_total'] = antenna_wind['z_total']
     if antenna_wind.get('vb_m_s') is not None:
         context['vb_m_s'] = _strip_trailing_zero(antenna_wind['vb_m_s'])
-    for force_key in ('fw_mast', 'fw_4g_front', 'fw_4g_lat', 'fw_5g_front', 'fw_5g_lat'):
+    for force_key in (
+        'fw_mast', 'fw_4g_front', 'fw_4g_lat', 'fw_5g_front', 'fw_5g_lat',
+        'cf_4g_front', 'cf_4g_lat', 'cf_5g_front', 'cf_5g_lat',
+    ):
         if antenna_wind.get(force_key) is not None:
             context[force_key] = antenna_wind[force_key]
+
+    # Populate wind force equation terms (Mat Fw, 4G/5G FwFrontal & FwLatéral)
+    try:
+        qp_num = float(context.get('qp_z'))
+    except (ValueError, TypeError):
+        qp_num = None
+
+    try:
+        mat_d_m = round(float(context.get('mat_4g_diam')) / 1000.0, 4)
+    except (ValueError, TypeError):
+        mat_d_m = None
+    if mat_d_m is not None:
+        context['mat_diam_m'] = mat_d_m
+        if context.get('fw_mast') is None and qp_num is not None:
+            context['fw_mast'] = round(mat_d_m * qp_num, 2)
+
+    def _populate_ant_wind_terms(prefix: str, h_mm, w_mm, t_mm):
+        try:
+            h_m = float(h_mm) / 1000.0
+            w_m = float(w_mm) / 1000.0
+            t_m = float(t_mm) / 1000.0
+        except (ValueError, TypeError):
+            return
+        if h_m <= 0 or w_m <= 0 or t_m <= 0:
+            return
+        a_front = round(h_m * w_m, 4)
+        a_lat = round(h_m * t_m, 4)
+        context[f'area_{prefix}_front'] = _strip_trailing_zero(a_front)
+        context[f'area_{prefix}_lat'] = _strip_trailing_zero(a_lat)
+
+        for side, area in (('front', a_front), ('lat', a_lat)):
+            fw_val = context.get(f'fw_{prefix}_{side}')
+            cf_val = context.get(f'cf_{prefix}_{side}')
+            if cf_val is None and fw_val is not None and qp_num and area > 0:
+                try:
+                    context[f'cf_{prefix}_{side}'] = round(float(fw_val) / (area * qp_num), 2)
+                except (ValueError, TypeError, ZeroDivisionError):
+                    pass
+            elif fw_val is None and cf_val is not None and qp_num:
+                try:
+                    context[f'fw_{prefix}_{side}'] = round(float(cf_val) * area * qp_num, 2)
+                except (ValueError, TypeError):
+                    pass
+
+    _populate_ant_wind_terms('4g', a4g_h, a4g_w, a4g_t)
+    _populate_ant_wind_terms('5g', a5g_h, a5g_w, a5g_t)
 
     # Client Logo & Site Photo (confined to MEDIA_ROOT)
     client_logo_url = site_info.get('client_logo_url')
@@ -320,6 +378,34 @@ def generate_ndc_pdf(
                 screenshot_found = True
     if not screenshot_found:
         context['robot_screenshot_abs'] = None
+
+    # Antenna Tableau des valeurs de chargements (Robot capture from worker)
+    tableau_charges_abs = None
+    if job:
+        ant_files = res_data.get('antenna_files') if isinstance(res_data.get('antenna_files'), dict) else {}
+        cand_charges = [
+            ant_files.get('tableau_charges'),
+            res_data.get('antenna_tableau_charges_path'),
+            res_data.get('tableau_charges_path'),
+            os.path.join(settings.MEDIA_ROOT, 'charges_antenna', f'job_{job.id}_tableau_charges.png'),
+            os.path.join(settings.MEDIA_ROOT, 'charges_antenna', f'job_{job.id}_tableau_charges.jpg'),
+            os.path.join(settings.MEDIA_ROOT, 'screenshots', f'job_{job.id}_tableau_charges.png'),
+            os.path.join(settings.MEDIA_ROOT, 'screenshots', f'job_{job.id}_tableau_charges.jpg'),
+            f"{ws_dir}/job_{job.id}_tableau_charges.png",
+            f"{ws_dir}/job_{job.id}_tableau_charges.jpg",
+        ]
+        for raw_p in (res_data.get('antenna_tableau_charges_path'), res_data.get('tableau_charges_path')):
+            if raw_p and isinstance(raw_p, str):
+                base = os.path.basename(raw_p.replace('\\', '/'))
+                cand_charges.extend([
+                    os.path.join(settings.MEDIA_ROOT, 'charges_antenna', base),
+                    os.path.join(settings.MEDIA_ROOT, 'screenshots', base),
+                    f"{ws_dir}/{base}",
+                ])
+        tableau_charges_abs = _first_existing_file(cand_charges)
+        if tableau_charges_abs:
+            tableau_charges_abs = _crop_tableau_charges_image(tableau_charges_abs)
+    context['tableau_charges_abs'] = tableau_charges_abs
 
     # Verification Screenshot
     verification_screenshot_found = False
@@ -396,6 +482,12 @@ def generate_ndc_pdf(
 
     combinaisons_path = os.path.join(settings.MEDIA_ROOT, 'combinaisons', 'table.png')
     context['combinaisons_abs'] = combinaisons_path if os.path.exists(combinaisons_path) else None
+
+    ndc_assets_dir = os.path.join(settings.BASE_DIR, 'templates', 'ndc', 'assets')
+    assemblage_3d_path = os.path.join(ndc_assets_dir, 'vue_assemblage_mat_plot_3d.png')
+    assemblage_2d_path = os.path.join(ndc_assets_dir, 'vue_assemblage_mat_plot_2d.png')
+    context['assemblage_3d_view_abs'] = assemblage_3d_path if os.path.exists(assemblage_3d_path) else None
+    context['assemblage_2d_plan_abs'] = assemblage_2d_path if os.path.exists(assemblage_2d_path) else None
 
     logo_path = os.path.join(settings.MEDIA_ROOT, 'uploads', 'logo_cometa.png')
     context['logo_abs'] = logo_path if os.path.exists(logo_path) else None

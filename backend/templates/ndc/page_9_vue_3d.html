@@ -1,0 +1,15 @@
+<h2>Vue assemblage Mat/Plot métallique en 3D</h2>
+
+<div style="text-align: center; margin-top: 8mm;">
+    {% if assemblage_3d_view_abs %}
+        <div style="margin-bottom: 10mm;">
+            <img src="file://{{ assemblage_3d_view_abs }}" style="max-width: 72%; max-height: 95mm; width: auto; height: auto; object-fit: contain; display: block; margin: 0 auto;" alt="Vue assemblage Mat/Plot métallique en 3D">
+        </div>
+    {% endif %}
+
+    {% if assemblage_2d_plan_abs %}
+        <div>
+            <img src="file://{{ assemblage_2d_plan_abs }}" style="max-width: 100%; max-height: 90mm; width: auto; height: auto; object-fit: contain; display: block; margin: 0 auto;" alt="Plan coté assemblage Mat/Plot métallique">
+        </div>
+    {% endif %}
+</div>

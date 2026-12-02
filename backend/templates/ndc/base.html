@@ -179,6 +179,10 @@
         {% include 'ndc/page_8.html' %}
         <div class="page-break"></div>
         {% include 'ndc/page_9.html' %}
+        {% if assemblage_3d_view_abs or assemblage_2d_plan_abs %}
+            <div class="page-break"></div>
+            {% include 'ndc/page_9_vue_3d.html' %}
+        {% endif %}
         <div class="page-break"></div>
         {% include 'ndc/page_10.html' %}
     {% endif %}

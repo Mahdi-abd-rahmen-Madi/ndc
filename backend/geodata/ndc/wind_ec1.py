@@ -227,10 +227,14 @@ def resolve_antenna_wind_params(
             "iv_z": iv_z if iv_z is not None else "[Iv(z)]",
             "qp_z": qp_z if qp_z is not None else "[qp]",
             "fw_mast": _first_non_none(worker_wind.get("fw_mast_dan_m"), worker_wind.get("fw_mast"), ndc_vars.get("var_26")),
-            "fw_4g_front": _first_non_none(worker_wind.get("fw_4g_front_dan"), ndc_vars.get("var_30")),
-            "fw_4g_lat": _first_non_none(worker_wind.get("fw_4g_lat_dan"), ndc_vars.get("var_34")),
-            "fw_5g_front": _first_non_none(worker_wind.get("fw_5g_front_dan"), ndc_vars.get("var_38")),
-            "fw_5g_lat": _first_non_none(worker_wind.get("fw_5g_lat_dan"), ndc_vars.get("var_42")),
+            "fw_4g_front": _first_non_none(worker_wind.get("fw_4g_front_dan"), worker_wind.get("fw_4g_front"), ndc_vars.get("var_30")),
+            "fw_4g_lat": _first_non_none(worker_wind.get("fw_4g_lat_dan"), worker_wind.get("fw_4g_lat"), ndc_vars.get("var_34")),
+            "fw_5g_front": _first_non_none(worker_wind.get("fw_5g_front_dan"), worker_wind.get("fw_5g_front"), ndc_vars.get("var_38")),
+            "fw_5g_lat": _first_non_none(worker_wind.get("fw_5g_lat_dan"), worker_wind.get("fw_5g_lat"), ndc_vars.get("var_42")),
+            "cf_4g_front": _first_non_none(worker_wind.get("cf_4g_front"), ndc_vars.get("var_27")),
+            "cf_4g_lat": _first_non_none(worker_wind.get("cf_4g_lat"), ndc_vars.get("var_31")),
+            "cf_5g_front": _first_non_none(worker_wind.get("cf_5g_front"), ndc_vars.get("var_35")),
+            "cf_5g_lat": _first_non_none(worker_wind.get("cf_5g_lat"), ndc_vars.get("var_39")),
         }
 
     var_cr = _first_non_none(ndc_vars.get("var_17"), ndc_vars.get("var_18"))
@@ -255,6 +259,10 @@ def resolve_antenna_wind_params(
             "fw_4g_lat": ndc_vars.get("var_34") if _is_non_placeholder(ndc_vars.get("var_34")) else None,
             "fw_5g_front": ndc_vars.get("var_38") if _is_non_placeholder(ndc_vars.get("var_38")) else None,
             "fw_5g_lat": ndc_vars.get("var_42") if _is_non_placeholder(ndc_vars.get("var_42")) else None,
+            "cf_4g_front": ndc_vars.get("var_27") if _is_non_placeholder(ndc_vars.get("var_27")) else None,
+            "cf_4g_lat": ndc_vars.get("var_31") if _is_non_placeholder(ndc_vars.get("var_31")) else None,
+            "cf_5g_front": ndc_vars.get("var_35") if _is_non_placeholder(ndc_vars.get("var_35")) else None,
+            "cf_5g_lat": ndc_vars.get("var_39") if _is_non_placeholder(ndc_vars.get("var_39")) else None,
         }
 
     # Fallback for legacy jobs, fast-track, and template previews

@@ -176,6 +176,40 @@ class SecurityAndDomainUtilsTest(SimpleTestCase):
         self.assertNotIn("Mat antenne 4G", html_cas1)
         self.assertIn("Mat antenne", html_cas1)
 
+        # page_3.html renders concise Cas 2 description and all 5 wind force lines
+        html_p3 = render_to_string("ndc/page_3.html", {
+            "is_cas2": True,
+            "structure_case_label": "Cas 2 – Mât + Plot | Ant. 4G/5G – bras séparés",
+            "mat_4g_diam": "139", "mat_4g_epaisseur": "6.3", "mat_4g_longueur": 4000,
+            "plot_height_mm": 300, "nombre_secteurs": 1,
+            "ant_4g_dims": "2800x500x250", "ant_4g_weight": 55,
+            "ant_5g_dims": "800x500x220", "ant_5g_weight": 35,
+            "has_echelle": True, "region_vent": "Region 1", "categorie_terrain": "0",
+            "hauteur_m": 15, "z_total": 19.5, "vb_m_s": 22, "kr_z": 0.16,
+            "cr_z": 1.32, "vm_z": 29.04, "iv_z": 0.12, "qp_z": 95.04,
+            "mat_diam_m": 0.139, "fw_mast": 13.21,
+            "cf_4g_front": 1.32, "area_4g_front": 1.4, "fw_4g_front": 175.63,
+            "cf_4g_lat": 1.66, "area_4g_lat": 0.7, "fw_4g_lat": 110.44,
+            "cf_5g_front": 1.05, "area_5g_front": 0.4, "fw_5g_front": 39.92,
+            "cf_5g_lat": 1.41, "area_5g_lat": 0.176, "fw_5g_lat": 23.61,
+        })
+        self.assertIn("d’une hauteur de 300 mm", html_p3)
+        self.assertIn("Les forces exercées par le vent", html_p3)
+        self.assertIn("175.63 daN", html_p3)
+        self.assertIn("110.44 daN", html_p3)
+        self.assertIn("39.92 daN", html_p3)
+        self.assertIn("23.61 daN", html_p3)
+
+        # page_4.html renders Robot tableau_charges capture when present
+        html_p4 = render_to_string("ndc/page_4.html", {
+            "tableau_charges_abs": "/tmp/job_662_tableau_charges.png",
+            "has_echelle": True,
+            "nombre_secteurs": 1,
+        })
+        self.assertIn("job_662_tableau_charges.png", html_p4)
+        self.assertIn("PP : Poids propre", html_p4)
+        self.assertIn("CH : Chute d’homme", html_p4)
+
     def test_libreoffice_empty_input_and_isolated_profile(self):
         self.assertEqual(convert_to_pdf([], "/tmp"), [])
         with patch("utils.libreoffice.subprocess.run") as mock_run:

@@ -1,21 +1,24 @@
 <style>
-    .page-3-content h2 { margin-top: 5mm; margin-bottom: 3mm; }
-    .page-3-content h3 { margin-top: 4mm; margin-bottom: 2mm; font-size: 12pt; }
+    .page-3-content { font-size: 10.5pt; line-height: 1.4; }
+    .page-3-content h2 { margin-top: 2mm; margin-bottom: 3mm; }
+    .page-3-content h3 { margin-top: 5mm; margin-bottom: 2.5mm; font-size: 11.5pt; }
     .page-3-content p { margin: 1.5mm 0; }
     .page-3-content table { margin-bottom: 4mm; }
     .page-3-content td, .page-3-content th { padding: 3px 5px; }
+    .page-3-content .wind-meta p { margin: 2mm 0; padding-left: 4mm; }
+    .page-3-content .wind-subtitle { font-weight: bold; text-decoration: underline; margin-top: 4mm; margin-bottom: 2.5mm; }
+    .page-3-content .wind-block p { margin: 1.8mm 0; }
+    .page-3-content .wind-forces-title { font-weight: bold; margin-top: 4mm; margin-bottom: 2mm; padding-left: 4mm; }
+    .page-3-content .chute-section { page-break-inside: avoid; }
 </style>
 <div class="page-3-content">
 <h2>VERIFICATION DE LA STRUCTURE DES SECTEURS</h2>
 {% if is_cas2 %}
 <p style="font-weight: bold; color: #2F5597;">{{ structure_case_label }}</p>
 <h3>DESCRIPTION</h3>
-<p>Ce document concerne l’étude d’un mât dans le cadre d’une analyse de faisabilité. Le projet consiste à vérifier la possibilité d’ajouter un mât tubulaire en acier de diamètre {{ mat_4g_diam }} mm, d’épaisseur {{ mat_4g_epaisseur }} mm et de longueur {{ mat_4g_longueur }} mm, destiné à supporter une antenne 4G ainsi qu’une antenne 5G sur bras séparés. Ce mât sera fixé sur un nouveau plot métallique (TCAR {{ plot_diam }}x{{ plot_epaisseur }}) d’une hauteur de {{ plot_height_m }} m par une platine et contre platine de dimensions 350 x 350 x 10 mm et 4 boulons M14.</p>
-<p>L’antenne 4G est montée sur un mât tubulaire dédié en tube Ø {{ mat_ant_4g_diam }} mm, d’épaisseur {{ mat_ant_4g_epaisseur }} mm et de longueur {{ mat_ant_4g_longueur }} mm porté par deux bras de déport TCAR {{ bras_deport_diam }}x{{ bras_deport_epaisseur }} de longueur {{ bras_deport_longueur }} mm.</p>
-<p>L’antenne 5G est montée sur un mât tubulaire dédié en tube Ø {{ mat_5g_diam }} mm, d’épaisseur {{ mat_5g_epaisseur }} mm et de longueur {{ mat_5g_longueur }} mm porté par deux bras de déport TCAR {{ bras_deport_diam }}x{{ bras_deport_epaisseur }} de longueur {{ bras_deport_longueur }} mm.</p>
-{% if has_echelle %}
-<p>Pour accès aux antennes, une échelle type Söll est prévue et points d’ancrage jusqu’à la HSA, selon la norme NF EN 795.</p>
-{% endif %}
+<p><strong>Ce document concerne l’étude d’un mât dans le cadre d’une analyse de faisabilité.</strong></p>
+<p>Le projet consiste à vérifier la possibilité d’ajouter un mât tubulaire en acier de diamètre {{ mat_4g_diam }} mm, d’épaisseur {{ mat_4g_epaisseur }} mm et de longueur {{ mat_4g_longueur }} mm, destiné à supporter une antenne 4G ainsi qu’une antenne 5G.</p>
+<p>Ce mât sera fixé sur un plot métallique d’une hauteur de {{ plot_height_mm }} mm.</p>
 {% else %}
 <h3>DESCRIPTION</h3>
 <p>Vérification d’un nouveau mât en tube Ø {{ mat_4g_diam }} mm, d’épaisseur {{ mat_4g_epaisseur }} mm et de longueur {{ mat_4g_longueur }} mm fixé sur un nouveau plot métallique par une platine et contre platine de dimensions 350 x 350 x 10 mm et 4 boulons M14.</p>
@@ -53,15 +56,54 @@
     </tr>
     {% endif %}
 </table>
-<h3>HYPOTHESES DE VENT</h3>
-<p>Région de vent : {{ region_vent }}</p>
-<p>Catégorie de terrain : {{ categorie_terrain }} &nbsp;|&nbsp; Hauteur totale z : {{ z_total }} m</p>
-<p>Vitesse de référence du vent : Vb = {{ vb_m_s }} m/s</p>
-<p>Coefficient de rugosité : kr = {{ kr_z }} &nbsp;|&nbsp; cr(z) = {{ cr_z }}</p>
-<p>Vitesse moyenne du vent à la hauteur z : Vm = {{ vm_z }} m/s</p>
-<p>Intensité de turbulence à la hauteur z : Iv(z) = {{ iv_z }}</p>
-<p>Pression dynamique de pointe à la hauteur z : qp = {{ qp_z }} daN/m²</p>
+<h3>Hypothèse de vent</h3>
+<div class="wind-meta">
+    <p>{{ region_vent }}</p>
+    <p>Catégorie de terrain : {{ categorie_terrain }}</p>
+    <p>Hauteur : {{ z_total }} m</p>
+</div>
 
+<p class="wind-subtitle">Vitesse de référence du vent :</p>
+<div class="wind-block">
+    <p>V<sub>b</sub> = {{ vb_m_s }} m/s</p>
+</div>
+
+<p class="wind-subtitle">Vitesse moyenne du vent à la hauteur z</p>
+<div class="wind-block">
+    <p>V<sub>m</sub> = c<sub>r</sub>(z) · c<sub>0</sub>(z) · V<sub>b</sub></p>
+    <p>k<sub>r</sub> = 0.19 · (z<sub>0</sub> / z<sub>0,II</sub>)<sup>0.07</sup> = {{ kr_z }}</p>
+    <p>c<sub>r</sub>(z) = k<sub>r</sub> · ln(z / z<sub>0</sub>) = {{ cr_z }}</p>
+    <p>I<sub>v</sub>(z) = 1 / ln(z / z<sub>0</sub>) = {{ iv_z }}</p>
+    <p>V<sub>m</sub> = {{ cr_z }} × {{ vb_m_s }} = {{ vm_z }} m/s</p>
+</div>
+
+<p class="wind-subtitle">Pression dynamique de pointe à la hauteur z</p>
+<div class="wind-block">
+    <p>q<sub>p</sub> = <strong>{{ qp_z }} daN/m²</strong></p>
+</div>
+
+{% if fw_mast or fw_4g_front or fw_4g_lat or fw_5g_front or fw_5g_lat %}
+<p class="wind-forces-title">❖ Les forces exercées par le vent :</p>
+<div class="wind-block">
+    {% if fw_mast %}
+    <p>Mat : F<sub>w</sub> = 1 × 1 × {{ mat_diam_m|default:"0.139" }} × {{ qp_z }} = <strong>{{ fw_mast }} daN/ml</strong></p>
+    {% endif %}
+    {% if fw_4g_front %}
+    <p>Antenne 4G : F<sub>wFrontal</sub> = 1 × {{ cf_4g_front|default:"-" }} × {{ area_4g_front|default:"-" }} × {{ qp_z }} = <strong>{{ fw_4g_front }} daN</strong></p>
+    {% endif %}
+    {% if fw_4g_lat %}
+    <p>Antenne 4G : F<sub>wLatéral</sub> = 1 × {{ cf_4g_lat|default:"-" }} × {{ area_4g_lat|default:"-" }} × {{ qp_z }} = <strong>{{ fw_4g_lat }} daN</strong></p>
+    {% endif %}
+    {% if fw_5g_front %}
+    <p>Antenne 5G : F<sub>wFrontal</sub> = 1 × {{ cf_5g_front|default:"-" }} × {{ area_5g_front|default:"-" }} × {{ qp_z }} = <strong>{{ fw_5g_front }} daN</strong></p>
+    {% endif %}
+    {% if fw_5g_lat %}
+    <p>Antenne 5G : F<sub>wLatéral</sub> = 1 × {{ cf_5g_lat|default:"-" }} × {{ area_5g_lat|default:"-" }} × {{ qp_z }} = <strong>{{ fw_5g_lat }} daN</strong></p>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="chute-section">
 <h3>Calcul de chute</h3>
 <p>
     L'effort engendré en cas de chute d'un homme sur un point d'ancrage répondant à la norme NF EN 795 - Ancrage de classe A1 "ancres structurelles conçues pour être fixées sur des surfaces verticales".<br>
@@ -70,4 +112,5 @@
     Le dispositif d'ancrage doit supporter la force. Dans le cas pratique cette force multidirectionnelle s'applique dans un cône d'action de 25°.<br>
     La chute de l'homme est prise en compte en tête du mât avec les composantes suivantes : F<sub>h</sub> = 2.2 kN et F<sub>v</sub> = 9.8 kN.
 </p>
+</div>
 </div>

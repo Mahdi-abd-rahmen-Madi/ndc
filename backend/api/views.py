@@ -434,6 +434,13 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
                 struct_blk.setdefault("mast_section", geom["main_mast_section"])
                 struct_blk.setdefault("plot_metallique", geom["plot_section"])
                 struct_blk.setdefault("plot_section", geom["plot_section"])
+                env_blk = input_data.get("environment")
+                if isinstance(env_blk, dict):
+                    if env_blk.get("plot_height_m") is None:
+                        env_blk["plot_height_m"] = 0.3
+                    struct_blk.setdefault("hauteur_plot_m", env_blk["plot_height_m"])
+                else:
+                    struct_blk.setdefault("hauteur_plot_m", 0.3)
                 struct_blk.setdefault("bras_de_deport", geom["bras_section"])
                 struct_blk.setdefault("bras_section", geom["bras_section"])
                 struct_blk.setdefault("bras_length_m", geom["bras_length_m"])
@@ -930,6 +937,23 @@ class CalculationJobViewSet(viewsets.ModelViewSet):
                 job.reactions_file = files['reactions_file']
             elif 'antenna_reactions_file' in files:
                 job.reactions_file = files['antenna_reactions_file']
+
+            ant_charges = (
+                files.get('tableau_charges')
+                or files.get('antenna_tableau_charges')
+                or files.get('antenna_loads_table')
+                or (files.get('loads_table') if has_base_antenna and not has_rrh and not has_rru else None)
+            )
+            if ant_charges:
+                saved_ant_charges = _save_stage_uploaded_file(
+                    ant_charges,
+                    'charges_antenna',
+                    f'job_{job.id}_tableau_charges.png',
+                )
+                if not isinstance(job.result_data, dict):
+                    job.result_data = {}
+                job.result_data['antenna_tableau_charges_path'] = saved_ant_charges
+                job.result_data.setdefault('antenna_files', {})['tableau_charges'] = saved_ant_charges
 
         # 2. RRH Support Files (Independent block: saved even when FH is also active on the same job!)
         if has_rrh or any(k in files for k in (

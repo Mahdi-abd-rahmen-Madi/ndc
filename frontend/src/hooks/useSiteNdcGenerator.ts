@@ -310,17 +310,27 @@ export function useSiteNdcGenerator({
         const sector = group.sector;
         const groupIndicesCount = group.indices.length;
 
-        const firstEqDetails = sector.lookupResult && sector.lookupResult.equipment.length > 0
+        const isCas2 = structureCase === 'cas2';
+        // Cas 2 is completely independent from Cas 1's precalculated catalogue entries
+        const firstEqDetails = (!isCas2 && sector.lookupResult && sector.lookupResult.equipment.length > 0)
           ? getTerrainDetails(sector.lookupResult.equipment[0], sector.lookupResult.detected_terrain_type)
           : null;
 
-        const isCas2 = structureCase === 'cas2';
-        const defaultSecondaryMastSection = isCas2 ? 'TRON 88x3.2' : 'TRON 76x5';
+        const resolvedMainMastSection = isCas2
+          ? (sector.matPrincipal || 'TRON 139x6.3')
+          : (firstEqDetails?.matPrincipal || sector.matPrincipal || 'TRON 139x6.3');
+        const resolvedPlotSection = isCas2
+          ? (sector.plotMetallique || 'TCAR 200x5')
+          : (firstEqDetails?.plotMetallique || sector.plotMetallique || 'TCAR 200x5');
+        const resolvedBrasSection = isCas2
+          ? (sector.brasDeDeport || 'TCAR 50x5')
+          : (firstEqDetails?.brasDeDeport || sector.brasDeDeport || 'TCAR 50x5');
         const resolvedSecondaryMastSection = isCas2
           ? 'TRON 88x3.2'
-          : (firstEqDetails?.matSecondaire || sector.matSecondaire || defaultSecondaryMastSection);
+          : (firstEqDetails?.matSecondaire || sector.matSecondaire || 'TRON 76x5');
         const cas2Mast4gLengthM = Number(((Number(sector.ant4gConfig.height) || 2800) / 1000).toFixed(2));
         const cas2Mast5gLengthM = Number(Math.max(1.0, (Number(sector.ant5gConfig.height) || 800) / 1000).toFixed(2));
+        const effectivePlotHeight = isCas2 ? 0.3 : plotHeight;
 
         const payload = {
           schema_version: "1.0",
@@ -344,16 +354,17 @@ export function useSiteNdcGenerator({
             building_height_m: Number(selectedBuildingHeight) || 0,
             dalle_thickness_m: dalleThickness === '' ? null : Number(dalleThickness) / 100,
             etancheite: etancheite === '' ? null : Number(etancheite),
-            plot_height_m: plotHeight
+            plot_height_m: effectivePlotHeight
           },
           structure: {
             structure_case: structureCase,
             hauteur_mat_m: sector.selectedHeight,
+            ...(isCas2 ? { hauteur_plot_m: effectivePlotHeight } : {}),
             montage_id: (sector.selectedMontage4G === sector.selectedMontage5G && sector.selectedMontage4G !== 'custom') ? sector.selectedMontage4G : 'custom',
             is_custom_montage: sector.selectedMontage4G !== sector.selectedMontage5G || sector.selectedMontage4G === 'custom',
-            mat_principal: firstEqDetails?.matPrincipal || sector.matPrincipal || 'TRON 139x6.3',
-            plot_metallique: firstEqDetails?.plotMetallique || sector.plotMetallique || 'TCAR 200x5',
-            bras_de_deport: firstEqDetails?.brasDeDeport || sector.brasDeDeport || 'TCAR 50x5',
+            mat_principal: resolvedMainMastSection,
+            plot_metallique: resolvedPlotSection,
+            bras_de_deport: resolvedBrasSection,
             bras_length_m: 0.3,
             mat_secondaire: resolvedSecondaryMastSection,
             ...(isCas2 ? {
@@ -363,10 +374,10 @@ export function useSiteNdcGenerator({
               mast_5g_length_m: cas2Mast5gLengthM,
             } : {}),
             material_name: 'S 235',
-            plot_section: firstEqDetails?.plotMetallique || sector.plotMetallique || 'TCAR 200x5',
-            bras_section: firstEqDetails?.brasDeDeport || sector.brasDeDeport || 'TCAR 50x5',
+            plot_section: resolvedPlotSection,
+            bras_section: resolvedBrasSection,
             mast_5g_section: resolvedSecondaryMastSection,
-            mast_section: firstEqDetails?.matPrincipal || sector.matPrincipal || 'TRON 139x6.3',
+            mast_section: resolvedMainMastSection,
             nombre_secteurs: groupIndicesCount,
             echelle: selectedEchelle
           },

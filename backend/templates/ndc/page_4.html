@@ -11,6 +11,16 @@
 </div>
 
 <h2>Tableau des valeurs de chargements</h2>
+{% if tableau_charges_abs %}
+<div style="text-align: center; margin: 4mm -10mm 4mm -10mm;">
+    <img src="file://{{ tableau_charges_abs }}" style="width: 100%; max-width: 190mm; height: auto; display: block; margin: 0 auto;" alt="Tableau des valeurs de chargements Robot">
+</div>
+<p style="margin-top: 3mm;">
+    - PP : Poids propre<br>
+    - PE : Poids équipements<br>
+    {% if has_echelle %}- CH : Chute d’homme{% endif %}
+</p>
+{% else %}
 <table>
     <tr>
         <th colspan="5" style="text-align: center; font-size: 14px;">
@@ -52,3 +62,9 @@
     </tr>
     {% endif %}
 </table>
+<p style="margin-top: 2mm;">
+    - PP : Poids propre<br>
+    - PE : Poids équipements<br>
+    {% if has_echelle %}- CH : Chute d’homme{% endif %}
+</p>
+{% endif %}

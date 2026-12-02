@@ -80,6 +80,7 @@ export default function RegularUserView({
   const [project, setProject] = useState<ProjectData>(() => ({
     ...defaultProjectData,
     foundationType: (initialFoundationType as any) || 'metallique',
+    plotHeight: normalizeStructureCase(initialMontage) === 'cas2' ? 0.3 : defaultProjectData.plotHeight,
   }));
   const {
     siteName,
@@ -104,6 +105,11 @@ export default function RegularUserView({
       setProject(prev => ({ ...prev, foundationType: initialFoundationType }));
     }
   }, [initialFoundationType]);
+
+  useEffect(() => {
+    const targetPlotHeight = normalizeStructureCase(initialMontage) === 'cas2' ? 0.3 : defaultProjectData.plotHeight;
+    setProject(prev => (prev.plotHeight === targetPlotHeight ? prev : { ...prev, plotHeight: targetPlotHeight }));
+  }, [initialMontage]);
 
   useEffect(() => {
     if (foundationType) {
